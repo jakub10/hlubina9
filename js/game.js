@@ -103,10 +103,11 @@
   }
 
   // =================== spojení s místností ===================
-  // Časovač ve workeru běží, i když je karta hostitele na pozadí.
+  // Časovač ve workeru běží, i když je karta hostitele na pozadí. Když ale kreslení zabere celý počítač,
+  // prohlížeč jeho zprávy klidně sekundy nedoručí. Proto čas posouvá i frame() (session.beat).
   function startTicker(fn) {
     let worker = null, timer = 0, last = performance.now();
-    const beat = () => { const now = performance.now(), dt = (now - last) / 1000; last = now; fn(dt); };
+    const beat = () => { const now = performance.now(), dt = (now - last) / 1000; if (dt < 0.025) return; last = now; fn(dt); };
     try {
       const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33)'], { type: 'text/javascript' }));
       worker = new Worker(url);
@@ -114,7 +115,7 @@
       worker.onmessage = beat;
       worker.onerror = () => { worker.terminate(); worker = null; timer = setInterval(beat, 33); };
     } catch (e) { timer = setInterval(beat, 33); }
-    return () => { if (worker) worker.terminate(); clearInterval(timer); };
+    return { beat, stop() { if (worker) worker.terminate(); clearInterval(timer); } };
   }
   // Uložené „Veřejná“ platí, až když hráč viděl upozornění na cizí lidi (rooms.js)
   function roomSettings() {
@@ -136,12 +137,12 @@
     }
     // Sólo hra se na skryté kartě pozastaví, online běží dál.
     // Veřejnou místnost časovač zároveň ohlašuje v seznamu Veřejné hry (rooms.js)
-    const stop = startTicker((dt) => { if (online || !document.hidden) room.tick(dt); if (online) H9.rooms.beat(room); });
+    const ticker = startTicker((dt) => { if (online || !document.hidden) room.tick(dt); if (online) H9.rooms.beat(room); });
     session = {
-      room, online,
+      room, online, beat: ticker.beat,
       send: (m) => room.message('host', m),
       kick: (id) => link && link.kick(id),
-      close() { stop(); if (online) H9.rooms.beat(null); if (link) link.close(); H9.mods.stopAll(); },
+      close() { ticker.stop(); if (online) H9.rooms.beat(null); if (link) link.close(); H9.mods.stopAll(); },
     };
     room.tick(0.3);
   }
@@ -1568,7 +1569,18 @@
     if (F && F.sb && F.sb[0] === 'flood') { alarmT -= dt; if (alarmT <= 0) { alarmT = 4; snd.alarm(); } }
     for (const m of fxMeshes.values()) m.rotation.y += dt * 0.5;
   }
-  function frame(now) {
+  // Dostane se prohlížeč i k něčemu jinému než ke kreslení (síť, kliknutí, časovače)?
+  // Když ne, jeden obrázek se vynechá. Jinak by zprávy ostatních hráčů čekaly i několik sekund.
+  let pingAt = 0;
+  function starving() {
+    const now = performance.now();
+    if (!pingAt) { pingAt = now; setTimeout(() => { pingAt = 0; }, 0); return false; }
+    if (now - pingAt < 150) return false;
+    pingAt = now;                       // vynechá se vždy jen jeden obrázek
+    return true;
+  }
+  function frame(now, force) {
+    if (session && session.beat) session.beat();
     const dt = Math.min(0.1, (now - last) / 1000 || 0.016);
     adaptQuality(now - last);
     last = now;
@@ -1598,6 +1610,7 @@
     drawItems(game ? list(F.it, 30) : [], now);
     torch.intensity = game && torchOn ? (sab === 'lights' ? 60 : 12) : 0;
     world.update(dt, camera.position);
+    if (S && force !== true && starving()) return;   // force: měření kreslí bez přestávky
     if (QUALITY[qLevel][1]) composer.render(); else renderer.render(scene, camera);
   }
   let last = 0;
@@ -1796,7 +1809,7 @@
     if (qTime < 2000) return;
     const fps = qFrames * 1000 / qTime, best = fancy ? 1 : 3;
     qTime = qFrames = 0;
-    qBad = fps < (fancy ? 28 : 34) ? qBad + 1 : 0;
+    qBad = fps < (fancy ? 33 : 36) ? qBad + 1 : 0;
     qGood = fps > 54 ? qGood + 1 : 0;
     if (qBad >= 2 && qLevel < QUALITY.length - 1) {
       qLevel++; qBad = qGood = 0;
@@ -1957,7 +1970,7 @@
       H9.debug = {
         me, ents, bodies, act, leave, scene, renderer, world, composer, bloom, get quality() { return qLevel; }, get sea() { return sea; }, get haul() { return haul; },
         get S() { return S; }, get F() { return F; }, get room() { return session && session.room; }, get session() { return session; },
-        frame: (ms = 33) => frame(last + ms),
+        frame: (ms = 33) => frame(last + ms, true),
         look(y, p) { yaw = y; pitch = p; },
         third(v) { thirdPerson = v; },
         lockQuality(level) { qLock = true; qLevel = level; resize(); },

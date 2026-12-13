@@ -209,6 +209,9 @@ node tests/run.js
 
 ## Na co si dát pozor
 
+- **Čas hostitele:** posouvá ho časovač ve workeru i každý snímek (`session.beat` ve `frame()`). Samotný worker nestačí:
+  když kreslení vytíží počítač, prohlížeč jeho zprávy sekundy nedoručí, hráči dojde zásoba pohybu (`budget`) a hra ho vrátí o metry zpět.
+  Ze stejného důvodu `starving()` občas vynechá jeden obrázek, aby prošla síť a kliknutí. Měření (`H9.debug.frame`) nevynechává nic.
 - **Skrytá karta zpomalí vykreslování**, takže se v ní nedá měřit FPS. Časovač místnosti
   proto běží ve Web Workeru a nesmí záviset na `requestAnimationFrame`.
 - **Výkon:** cílem je i Intel HD. Pomáhá málo vykreslovacích volání (`InstancedMesh`,
