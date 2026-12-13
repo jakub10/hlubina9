@@ -241,7 +241,12 @@
         add('box', 'metal', e.x0, base + h / 2, e.z0, 0.1, h, 0.1, 0x5f7f90);
       } else if (e.kind === 'rail') {
         part('glass', 0.5, 0.9, 2, 0.05, 0x9fe8ff);
-        part('metal', 1.02, 0.07, 2, 0.1, 0xc8d8e0);
+        // Šachta na výchozím Můstku: modrošedé madlo a u cesty se zvonem dvě objímky (znak Můstku, viz bridgeTrim)
+        const shaft = !custom && e.L === 1 && [e.a, e.b].includes('bridge') && [e.a, e.b].includes('hole');
+        part('metal', 1.02, 0.07, 2, 0.1, shaft ? 0x8ea6c6 : 0xc8d8e0);
+        if (shaft && e.vertical && Math.abs(Z - wz(14)) < 4) {
+          for (const k of [-0.08, 0.08]) add('box', 'metal', X, base + 1.02, Z + k, 0.08, 0.11, 0.15, 0x8ab8ff, 0, ry);
+        }
         part('glow', 0.04, 0.05, 2, 0.1, 0x35e0ff, 2);
         add('box', 'metal', e.x0, base + 0.5, e.z0, 0.09, 1.05, 0.09, 0x9fb4c0);
       } else {
@@ -739,16 +744,17 @@
       const [nx, nz, ry] = NORM[side], vert = side === 'w' || side === 'e';
       return { X: (vert ? wx(line) : wx(mid)) + nx * k, Z: (vert ? wz(mid) : wz(line)) + nz * k, ry, tx: Math.cos(ry), tz: -Math.sin(ry) };
     };
-    function screen(L, side, line, mid, w, y, h, color, bars = 6) {
+    // gain = jas svítících částí (1 = běžný)
+    function screen(L, side, line, mid, w, y, h, color, bars = 6, gain = 1) {
       const b = d.baseY(L);
       let p = onWall(side, line, mid, 0.17);
       add('box', 'metal', p.X, b + y, p.Z, w + 0.18, h + 0.18, 0.1, 0x1e2c35, 0, p.ry);
       p = onWall(side, line, mid, 0.23);
-      add('box', 'glow', p.X, b + y, p.Z, w, h, 0.02, color, 0, p.ry, 0, 0.35);
+      add('box', 'glow', p.X, b + y, p.Z, w, h, 0.02, color, 0, p.ry, 0, 0.35 * gain);
       p = onWall(side, line, mid, 0.25);
       for (let i = 0; i < bars; i++) {                       // sloupcový graf na obrazovce
         const off = (i - (bars - 1) / 2) * (w / (bars + 1)), hh = 0.12 + rnd() * (h * 0.6);
-        add('box', 'glow', p.X + p.tx * off, b + y - h / 2 + 0.1 + hh / 2, p.Z + p.tz * off, w / (bars + 3), hh, 0.02, 0xffffff, 0, p.ry, 0, 1.1);
+        add('box', 'glow', p.X + p.tx * off, b + y - h / 2 + 0.1 + hh / 2, p.Z + p.tz * off, w / (bars + 3), hh, 0.02, 0xffffff, 0, p.ry, 0, 1.1 * gain);
       }
       add('box', 'glow', p.X, b + y + h / 2 - 0.1, p.Z, w * 0.8, 0.04, 0.02, 0xffffff, 0, p.ry, 0, 1.4);
     }
@@ -767,8 +773,20 @@
     screen(1, 'n', 0, 16.5, 1.6, 1.9, 1.1, 0x39d0ff);
     screen(1, 'e', 8, 5.5, 1.5, 1.7, 0.9, 0x5dffa0, 5);    // skleník
     screen(1, 'w', 22, 5.4, 1.6, 1.8, 0.9, 0xffb45c, 5);   // dok
-    screen(1, 'n', 9, 12, 2.4, 1.9, 1.2, 0x8ab8ff, 8);     // můstek
-    screen(1, 'n', 9, 18, 2.4, 1.9, 1.2, 0x8ab8ff, 8);
+    screen(1, 'n', 9, 12, 2.4, 1.9, 1.2, 0x8ab8ff, 8, 0.65);     // můstek
+    screen(1, 'n', 9, 18, 2.4, 1.9, 1.2, 0x8ab8ff, 8, 0.65);
+    // Znak Můstku: obě obrazovky mají lem a dvě rysky směrem k průchodu do Sonaru.
+    // dir = kde je střed místnosti (1 = vpravo, -1 = vlevo)
+    function bridgeTrim(mid, dir) {
+      const b = d.baseY(1), p = onWall('n', 9, mid, 0.17), face = onWall('n', 9, mid, 0.22);
+      for (const dy of [0.73, -0.73]) add('box', 'metal', p.X, b + 1.9 + dy, p.Z, 2.7, 0.06, 0.07, 0x708995, 0, p.ry);
+      add('box', 'matte', p.X + dir * 1.64, b + 1.9, p.Z, 0.64, 0.46, 0.07, 0x142b38, 0, p.ry);
+      for (const [dy, w] of [[0.085, 0.44], [-0.085, 0.28]]) {
+        add('box', 'glow', face.X + dir * (1.4 + w / 2), b + 1.9 + dy, face.Z, w, 0.045, 0.016, 0xacd9ea, 0, face.ry, 0, 0.8);
+      }
+    }
+    bridgeTrim(12, 1);
+    bridgeTrim(18, -1);
     {                                                        // sonar: stoličky u stolu, hologram mřížka
       for (const cx of [13.9, 16.1]) {
         const [X, Z] = P(cx, 3.4);
