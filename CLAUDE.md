@@ -220,6 +220,12 @@ node tests/run.js
   - `warmUp()` v `game.js` připraví programy grafiky už v menu. Nový druh materiálu dej i do jeho vzorků,
   - `adaptQuality` sníží kvalitu po dvou špatných měřeních (i při pěkné grafice) a po klidné chvíli ji vrací,
   - chyby v shaderech se hlásí jen s `#shadery` v adrese (kontrola brzdí start).
+- **Vzhled 3D světa:** cílem je tmavý odřený kov jako rámy oken (`img/okno-*`), ne čisté tvary z 3D programu.
+  - Světlo: tlumené modré z moře (`hemi`), teplé jen pod lampami (`WARM`). Záře je slabá, ať z robotů nedělá mlhu.
+  - Tmavé kouty dělá `corners` ve `world.js` podle údaje `aAo` (u podlahy a stropu strany se zdí, u stěn výška).
+  - Stín pod robotem (`shade` v `robots.js`) je součást robota. Nekresli ho zvlášť, prozradil by neviditelné.
+  - Odlesky v kovu a skle dává malá tmavá místnost `reflections()` v `game.js`.
+  - Při výpadku proudu nesmí být větší tma než dřív, jinak má sabotér výhodu.
 - **Uvolňuj paměť:** co vznikne během hry, musí mít `dispose()`. Díly v `sharedParts()`
   jsou společné, ty neuvolňuj.
 - **PeerJS a supabase-js:** při změně verze změň URL i SRI a vytvoř znovu `vercel.json`. Spojení musí zůstat `serialization: 'json'`

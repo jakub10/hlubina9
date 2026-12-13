@@ -76,6 +76,23 @@
       paint: new T.MeshStandardMaterial({ roughness: 0.42, metalness: 0.25, envMapIntensity: 0.7 }),   // lakovaný plech
       plant: new T.MeshStandardMaterial({ roughness: 0.6, metalness: 0, side: T.DoubleSide }),
     };
+    // Tmavé kouty: podlaha, strop a stěny se u hran plynule ztmaví, jako by se tam světlo nedostalo.
+    // Údaje má každý díl v aAo (viz add): podlaha = u kterých čtyř stran stojí zeď,
+    // stěna = [výška nad podlahou, kolik chybí do stropu, -1, výška dílu].
+    const corners = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aAo; varying vec4 vAo; varying vec3 vLp;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAo = aAo; vLp = position;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vAo; varying vec3 vLp;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec4 ao;
+          if (vAo.z < -.5) {
+            ao = vec4(vAo.x + (vLp.y + .5) * vAo.w, vAo.y + (.5 - vLp.y) * vAo.w, 9., 9.);
+            ao = clamp(1. - ao / vec4(1.1, 1.5, 1., 1.), 0., 1.);
+          } else ao = vAo * clamp(1. - vec4(.5 + vLp.x, .5 - vLp.x, .5 + vLp.z, .5 - vLp.z) * 1.7, 0., 1.);
+          ao = 1. - ao * ao * .62;
+          diffuseColor.rgb *= ao.x * ao.y * ao.z * ao.w;`);
+    };
+    M.panel.onBeforeCompile = M.floor.onBeforeCompile = corners;
     // Profil otáčený kolem osy (soustruh): body [poloměr, výška]
     const lathe = (pts, seg = 20) => new T.LatheGeometry(pts.map(([r, y]) => new T.Vector2(r, y)), seg);
     // Trup ponorky: tupá příď (+x), dlouhá zúžená záď (-x), délka 1, průměr 1
@@ -105,20 +122,23 @@
     // Všechny díly se sbírají a nakonec vykreslí jako InstancedMesh.
     let parts = new Map();
     const tmp = new T.Object3D();
-    function add(geo, mat, x, y, z, sx, sy, sz, color = 0xffffff, rx = 0, ry = 0, rz = 0, boost = 1) {
+    function add(geo, mat, x, y, z, sx, sy, sz, color = 0xffffff, rx = 0, ry = 0, rz = 0, boost = 1, ao = null) {
       const k = zone + '|' + geo + '|' + mat;
       if (!parts.has(k)) parts.set(k, []);
       tmp.position.set(x, y, z); tmp.rotation.set(rx, ry, rz, 'YXZ'); tmp.scale.set(sx, sy, sz);   // nejdřív otočit, pak naklonit
       tmp.updateMatrix();
-      parts.get(k).push({ m: tmp.matrix.clone(), c: new T.Color(color).multiplyScalar(boost) });
+      parts.get(k).push({ m: tmp.matrix.clone(), c: new T.Color(color).multiplyScalar(boost), ao });
     }
     const tint = (hex, k) => new T.Color(0xb9c9d4).lerp(new T.Color(hex), k).getHex();
-    const lamps = [];
+    const lamps = [], WARM = new T.Color(0xffd2a0);          // teplá barva žárovek
 
     // Stavba z mapy (podlahy, stěny, světla, pulty, průlezy…) je ve funkcích, aby šla zopakovat
     // pro vlastní mapu. custom = true: díly jdou do zóny 'custom' a přípravna se nestaví znovu.
     const SZ = (custom) => (custom ? 'custom' : 'station');
     function buildShell(custom) {
+    // Kde stojí zeď (kvůli tmavým koutům): patro a střed hrany
+    const at = (L, x, z) => L + ',' + x.toFixed(1) + ',' + z.toFixed(1);
+    const walls = new Set(d.edges.filter((e) => e.kind === 'wall' || e.kind === 'window').map((e) => at(e.L, (e.x0 + e.x1) / 2, (e.z0 + e.z1) / 2)));
     // ---------- podlahy a stropy ----------
     for (const a of d.AREAS) {
       if (a.type === 'hole' || (custom && a.level === 2)) continue;
@@ -140,9 +160,10 @@
           continue;
         }
         const base = d.baseY(a.level);
+        const dark = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([i, j]) => (walls.has(at(a.level, X + i, Z + j)) ? 1 : 0));
         if (a.type !== 'lift') {
           const checker = (x + z) % 2 ? 0.10 : 0.2;
-          add('box', 'floor', X, base - 0.15, Z, 2, 0.3, 2, tint(a.color, checker));
+          add('box', 'floor', X, base - 0.15, Z, 2, 0.3, 2, tint(a.color, checker), 0, 0, 0, 1, dark);
         }
         if (a.type === 'lift' && a.level === 0) continue;
         const top = [4, 9.8, 7.4][a.level];
@@ -151,7 +172,7 @@
           add('box', 'glass', X, top, Z, 2, 0.06, 2, 0x9fe8ff);
           add('box', 'metal', X, top, Z - 1, 2, 0.12, 0.08, 0x55707f);
           add('box', 'metal', X - 1, top, Z, 0.08, 0.12, 2, 0x55707f);
-        } else add('box', 'panel', X, top + 0.08, Z, 2, 0.16, 2, 0x71858f);
+        } else add('box', 'panel', X, top + 0.08, Z, 2, 0.16, 2, 0x71858f, 0, 0, 0, 1, dark);
       }
     }
     zone = SZ(custom);
@@ -172,7 +193,7 @@
       const base = d.baseY(e.L), h = e.L === 0 ? (ramp ? 6 : 4) : e.L === 2 ? 4.4 : 3.8;
       const wall = tint(color, 0.2);
       const part = (mat, y, sy, sx = 2, sz = 0.2, c = wall, boost = 1) =>
-        add('box', mat, X, base + y, Z, sx, sy, sz, c, 0, ry, 0, boost);
+        add('box', mat, X, base + y, Z, sx, sy, sz, c, 0, ry, 0, boost, [y - sy / 2, h - y - sy / 2, -1, sy]);
       if (e.kind === 'wall') {
         part('panel', h / 2, h);
         part('metal', 0.12, 0.24, 2, 0.28, 0x3c4d58);
@@ -215,8 +236,8 @@
         const y = [3.9, 9.7, 7.3][Math.max(0, a.level)] + (a.type === 'ramp' ? 5.8 : 0);
         if (custom && a.level >= 0 && d.areaAt(a.level, X, Z) !== a.id) continue;   // místnost nemusí být obdélník
         add('cyl', 'metal', X, y, Z, 1.0, 0.14, 1.0, 0x4a5f6c);
-        add('cyl', 'glow', X, y - 0.08, Z, 0.78, 0.06, 0.78, tint(a.color, 0.45), 0, 0, 0, 1.7);
-        lamps.push({ zone, x: X, y: y - 0.6, z: Z, color: new T.Color(tint(a.color, 0.4)) });
+        add('cyl', 'glow', X, y - 0.08, Z, 0.78, 0.06, 0.78, new T.Color(tint(a.color, 0.4)).lerp(WARM, 0.6).getHex(), 0, 0, 0, 1.35);
+        lamps.push({ zone, x: X, y: y - 0.6, z: Z, color: new T.Color(tint(a.color, 0.4)).lerp(WARM, 0.6) });
       }
       if (a.type !== 'ramp' && a.level !== 2 && (!custom || d.cell(a.level, a.x0, a.z0) === a.id)) {
         add('ball', 'alive', wx(a.x0 + 0.25), a.level * 6 + 2.9, wz(a.z0 + 0.25), 0.16, 0.16, 0.16, 0xff4a3d, 0, 0, 0, 1.2);
@@ -963,7 +984,13 @@
     function flush() {
       for (const [k, list] of parts) {
         const [where, geo, mat] = k.split('|');
-        const im = new T.InstancedMesh(G[geo], M[mat], list.length);
+        let shape = G[geo];
+        if (mat === 'panel' || mat === 'floor') {              // stejný tvar, navíc jen údaje o tmavých koutech
+          shape = new T.BufferGeometry().copy(G[geo]);
+          shape.setAttribute('aAo', new T.InstancedBufferAttribute(new Float32Array(list.flatMap((p) => p.ao || [0, 0, 0, 0])), 4));
+          if (where === 'custom') lidGeos.push(shape);         // uvolní se s vlastní mapou
+        }
+        const im = new T.InstancedMesh(shape, M[mat], list.length);
         list.forEach((p, i) => { im.setMatrixAt(i, p.m); im.setColorAt(i, p.c); });
         if (mat === 'glass') im.renderOrder = 5;
         im.frustumCulled = false;
@@ -1170,7 +1197,8 @@
     }
 
     // ---------- osvětlení ----------
-    const hemi = new T.HemisphereLight(0xa5e4ff, 0x3d7288, 1.3);
+    // Tlumené modré světlo moře všude, teplé světlo jen pod lampami. Rozdíl dělá hloubku.
+    const hemi = new T.HemisphereLight(0x9fd4ea, 0x24414d, 1.3);
     scene.add(hemi);
     const sun = new T.DirectionalLight(0x8fe6ff, 0.55);
     sun.position.set(12, 40, 18);
@@ -1260,8 +1288,8 @@
         const t = time.value;
         power += ((world.blackout ? 0.04 : 1) - power) * Math.min(1, dt * 5);
         M.glow.color.setScalar(power);
-        hemi.intensity = (0.2 + 1.1 * power) * bright;
-        sun.intensity = 0.15 + 0.4 * power;
+        hemi.intensity = (0.34 + 0.58 * power) * bright;                // 0.34 = výpadek proudu, ať není větší tma než dřív
+        sun.intensity = 0.15 + 0.2 * power;
         turbine.rotation.y += dt * (0.3 + power * 2.2);
         holo.rotation.y = t * 0.5;
         holo.visible = power > 0.4;
@@ -1300,7 +1328,7 @@
             p.light.color.copy(l.color);
           }
         }
-        for (const p of pool) p.light.intensity += (26 * power - p.light.intensity) * Math.min(1, dt * 5);
+        for (const p of pool) p.light.intensity += (30 * power - p.light.intensity) * Math.min(1, dt * 5);
         for (const l of hatchLids) {
           const u = l.userData;
           u.open += (u.want - u.open) * Math.min(1, dt * 6);

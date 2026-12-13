@@ -1556,7 +1556,7 @@
     if (pearl.visible) pearl.position.set(pr.x, d.heightAt(pr.level, pr.x, pr.z) + 0.7 + Math.sin(now * 0.003) * 0.12, pr.z);
     trail.visible = now < trailUntil;
     drawItems(game ? list(F.it, 30) : [], now);
-    torch.intensity = game && torchOn ? (sab === 'lights' ? 60 : 22) : 0;
+    torch.intensity = game && torchOn ? (sab === 'lights' ? 60 : 12) : 0;
     world.update(dt, camera.position);
     if (QUALITY[qLevel][1]) composer.render(); else renderer.render(scene, camera);
   }
@@ -1773,6 +1773,23 @@
     return samples;
   }
 
+  // Co se odráží v kovu a skle: tmavá místnost, teplé lampy na stropě a modré okno do moře.
+  // (Bílé fotostudio, které se k tomu obvykle používá, dělalo z kovu plast.)
+  function reflections() {
+    const room = new T.Scene();
+    const put = (x, y, z, w, h, l, color, k) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, h, l), new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(k), side: T.DoubleSide }));
+      m.position.set(x, y, z);
+      room.add(m);
+    };
+    put(0, 0, 0, 20, 10, 20, 0x2a4a58, 1);                 // stěny
+    put(0, -4.9, 0, 20, 0.1, 20, 0x14242c, 1);             // podlaha
+    for (const x of [-5, 5]) for (const z of [-5, 5]) put(x, 4.8, z, 3, 0.1, 3, 0xffd2a0, 14);
+    put(0, 1, -9.8, 12, 3, 0.1, 0x6fd8f0, 3.5);
+    put(9.8, 1, 0, 0.1, 3, 8, 0x6fd8f0, 2.5);
+    return room;
+  }
+
   H9.start = function (THREE, X) {
     T = THREE;
     H9.merge = X.mergeGeometries;
@@ -1780,14 +1797,14 @@
     // Kontrola programů grafiky brzdí načítání, hodí se jen při ladění
     renderer.debug.checkShaderErrors = /[#&]shadery\b/.test(location.hash);
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.08;
     scene = new T.Scene();
     scene.background = new T.Color(0x04293f);
     scene.fog = new T.FogExp2(0x04293f, 0.0165);
     camera = new T.PerspectiveCamera(70, 1, 0.08, 190);
     scene.add(camera);
     const pm = new T.PMREMGenerator(renderer);
-    scene.environment = pm.fromScene(new X.RoomEnvironment(), 0.04).texture;
+    scene.environment = pm.fromScene(reflections(), 0.04).texture;
     pm.dispose();
     world = H9.buildWorld(T, scene);
     sea = H9.buildSea(T, scene);
@@ -1819,7 +1836,7 @@
     const target = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType });
     composer = new X.EffectComposer(renderer, target);
     composer.addPass(new X.RenderPass(scene, camera));
-    bloom = new X.UnrealBloomPass(new T.Vector2(256, 256), 0.42, 0.55, 0.88);
+    bloom = new X.UnrealBloomPass(new T.Vector2(256, 256), 0.26, 0.5, 0.95);
     composer.addPass(bloom);
     composer.addPass(new X.OutputPass());
     smooth = new X.ShaderPass(X.FXAAShader);

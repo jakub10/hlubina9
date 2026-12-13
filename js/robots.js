@@ -37,7 +37,9 @@
         put(new T.SphereGeometry(0.1, 8, 6), 0, -0.6, 0.37, 0, 0, [1, 0.6, 1.2]),
       ]),
       wear: wearTex(T),
+      shade: new T.CircleGeometry(0.85, 20).rotateX(-Math.PI / 2),
     };
+    shared.shadeMat = new T.MeshBasicMaterial({ map: shadeTex(T), color: 0x000000, transparent: true, opacity: 0.95, depthWrite: false });
     shared.steel = new T.MeshStandardMaterial({ color: 0x8299aa, roughness: 0.55, metalness: 0.6, roughnessMap: shared.wear, bumpMap: shared.wear, bumpScale: 0.6, envMapIntensity: 0.6 });
     shared.brass = new T.MeshStandardMaterial({ color: 0xd2a860, roughness: 0.3, metalness: 0.85, envMapIntensity: 0.7 });
     return shared;
@@ -87,6 +89,26 @@
     t.wrapS = t.wrapT = T.RepeatWrapping;
     t.anisotropy = 4;
     return t;
+  }
+  // Měkký stín na podlaze: tmavý uprostřed a pod třemi nohami, do stran mizí
+  function shadeTex(T) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const spot = (x, y, r, a) => {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(255,255,255,' + a + ')');
+      gr.addColorStop(0.5, 'rgba(255,255,255,' + a * 0.5 + ')');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 128, 128);
+    };
+    spot(64, 64, 63, 0.95);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+      spot(64 + Math.sin(a) * 47, 64 + Math.cos(a) * 47, 17, 1);
+    }
+    return new T.CanvasTexture(c);
   }
   function textSprite(T, text, color) {
     const c = document.createElement('canvas');
@@ -249,10 +271,10 @@
       });
     });
     const trim = sharedMat(S, 'kov ' + look.trim, () => new T.MeshStandardMaterial({ color: L.trim[look.trim][1], roughness: 0.35, metalness: 0.8, roughnessMap: S.wear, envMapIntensity: 0.7 }));
-    const coreMat = new T.MeshBasicMaterial({ color: light.clone().multiplyScalar(1.9) });
+    const coreMat = new T.MeshBasicMaterial({ color: light.clone().multiplyScalar(1.45) });
     // Sklo lucerny: hladké, s odlesky okolí
     const glassMat = new T.MeshStandardMaterial({
-      color: light, transparent: true, opacity: 0.3, emissive: light, emissiveIntensity: 0.35, depthWrite: false,
+      color: light, transparent: true, opacity: 0.3, emissive: light, emissiveIntensity: 0.2, depthWrite: false,
       roughness: 0.06, metalness: 0.1, envMapIntensity: 1.3,
     });
     const trimMesh = mesh(S.trim, trim, 0);
@@ -307,6 +329,11 @@
       hip.position.set(0, 0.68, 0.26);
       legs.push({ spin, hip, phase: (i / 3) * Math.PI * 2 });
     }
+    // Stín je součást robota: když robot není vidět, není vidět ani stín, takže nikoho neprozradí.
+    const shade = new T.Mesh(S.shade, S.shadeMat);
+    shade.position.y = 0.03;
+    g.add(shade);
+    solid.push(shade);
     const placeLegs = () => {
       legs.forEach((l, i) => { l.hip.updateMatrix(); legMesh.setMatrixAt(i, l.hip.matrix.premultiply(l.spin.matrix)); });
       legMesh.instanceMatrix.needsUpdate = true;
@@ -338,7 +365,7 @@
         if (hat.spin) hat.spin.rotation.y += dt * (2 + speed * 3);
         if (rainbow) {
           const c = new T.Color().setHSL((t * 0.12) % 1, 0.9, 0.6);
-          coreMat.color.copy(c).multiplyScalar(1.9);
+          coreMat.color.copy(c).multiplyScalar(1.45);
           glassMat.color.copy(c);
           glassMat.emissive.copy(c);
         }
