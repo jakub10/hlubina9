@@ -181,6 +181,7 @@
     },
   ];
 
+  let wearTex = null;
   H9.textures = {
     // Jeden velký obrázek pro stěny (horní polovina, 4 × 2 m × 4 m), stropy a podlahy (po 2 × 2 m).
     // Díky tomu se celá stavba kreslí najednou. Která dlaždice se použije, vybírá world.js.
@@ -209,6 +210,7 @@
     // Opotřebení pro všechny ostatní díly: R = světlejší a tmavší místa, G = rez, B = škrábance.
     // Navazuje na sebe ve všech směrech.
     wear(T) {
+      if (wearTex) return wearTex;                           // jeden pro stanici i roboty
       const N = 256, r = random(99), data = new Uint8Array(N * N * 4);
       const layer = (cells) => {                             // hladký šum s danou velikostí skvrn
         const v = Float32Array.from({ length: cells * cells }, r), from = new Uint16Array(N), to = new Uint16Array(N), part = new Float32Array(N);
@@ -234,6 +236,7 @@
       t.wrapS = t.wrapT = T.RepeatWrapping;
       t.magFilter = T.LinearFilter;
       t.minFilter = T.LinearMipmapLinearFilter;
+      wearTex = t;
       t.generateMipmaps = true;
       t.needsUpdate = true;
       return t;

@@ -34,40 +34,42 @@
       g.add(m);
       return m;
     }
+    const tube = (pts, radius, seg = 8) => H9.shapes.tube(T, pts, radius, seg, 8);
     const SHAPES = {
       jelly(g, c) {
-        const m = new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.5, side: T.DoubleSide, depthWrite: false });
-        mesh(g, new T.SphereGeometry(0.5, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), m);
-        mesh(g, new T.SphereGeometry(0.16, 10, 8), shine(c), 0, 0.15, 0);
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          mesh(g, new T.CylinderGeometry(0.015, 0.015, 1 + (k % 3) * 0.3, 4), m, Math.cos(a) * 0.3, -0.6, Math.sin(a) * 0.3);
-        }
+        mesh(g, H9.shapes.jelly(T, 0.5, 7, 11), H9.shapes.jellyMaterial(T, c, 0.7));
+        mesh(g, new T.SphereGeometry(0.16, 16, 12), shine(c), 0, 0.15, 0).scale.y = 0.7;
       },
       crab(g, c) {
         const m = lam(c);
-        mesh(g, new T.SphereGeometry(0.35, 14, 10), m).scale.set(1.3, 0.5, 1);
+        mesh(g, new T.SphereGeometry(0.35, 24, 16), m).scale.set(1.3, 0.5, 1);
         for (const s of [-1, 1]) {
-          for (let i = 0; i < 3; i++) mesh(g, new T.CylinderGeometry(0.03, 0.02, 0.5, 5), m, s * 0.45, -0.1, -0.2 + i * 0.2).rotation.z = s * 1.1;
+          for (let i = 0; i < 3; i++) mesh(g, tube([[s * 0.3, 0, -0.2 + i * 0.2], [s * 0.6, 0.12, -0.28 + i * 0.26], [s * 0.76, -0.24, -0.34 + i * 0.32]], (t) => 0.04 - t * 0.028), m);
           mesh(g, new T.SphereGeometry(0.13, 10, 8), m, s * 0.35, 0.05, 0.45).scale.set(1, 0.7, 1.4);
           mesh(g, new T.SphereGeometry(0.05, 8, 6), shine(0xffffff, 1.2), s * 0.12, 0.2, 0.3);
         }
       },
       star(g, c) {
         const s = new T.Shape();
-        for (let i = 0; i <= 10; i++) {
-          const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.18 : 0.5;
+        for (let i = 0; i <= 80; i++) {                      // oblá ramena, každé trochu jinak dlouhé
+          const a = (i / 80) * Math.PI * 2, arm = Math.round(a / (Math.PI * 0.4)) % 5;
+          const r = 0.17 + Math.pow(0.5 + 0.5 * Math.cos(a * 5), 1.7) * [0.36, 0.3, 0.38, 0.33, 0.28][arm];
           s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
         }
-        mesh(g, new T.ExtrudeGeometry(s, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 }), lam(c));
+        const m = lam(c);
+        mesh(g, new T.ExtrudeGeometry(s, { depth: 0.03, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.06, bevelSegments: 4 }), m);
+        for (let i = 0; i < 15; i++) {                       // bradavky
+          const a = i * Math.PI * 0.4, r = 0.08 + Math.floor(i / 5) * 0.11;
+          mesh(g, new T.SphereGeometry(0.026 - r * 0.03, 8, 6).toNonIndexed(), m, Math.cos(a) * r, Math.sin(a) * r, 0.09);
+        }
       },
       octo(g, c) {
         const m = lam(c, 0.5);
-        mesh(g, new T.SphereGeometry(0.36, 16, 12), m, 0, 0.25, 0).scale.set(1, 1.25, 1);
+        mesh(g, new T.SphereGeometry(0.36, 28, 20), m, 0, 0.25, 0).scale.set(1, 1.25, 1);
         for (let k = 0; k < 8; k++) {
           const a = (k / 8) * Math.PI * 2;
-          const t = mesh(g, new T.ConeGeometry(0.06, 0.8, 6), m, Math.cos(a) * 0.22, -0.3, Math.sin(a) * 0.22);
-          t.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5 + Math.PI);
+          const at = (r, y, turn) => [Math.cos(a + turn) * r, y, Math.sin(a + turn) * r], w = k % 3;
+          mesh(g, tube([at(0.2, 0, 0), at(0.3, -0.28, 0.15), at(0.42 + w * 0.05, -0.52, -0.15), at(0.6 + w * 0.06, -0.6 + w * 0.07, 0.1), at(0.66, -0.46, 0.3)], (t) => 0.08 * (1 - t * 0.85), 12), m);
         }
         for (const s of [-1, 1]) mesh(g, new T.SphereGeometry(0.06, 8, 6), shine(0xfff6c9, 1.3), s * 0.15, 0.3, 0.3);
       },
@@ -77,20 +79,22 @@
         for (let i = 0; i < 26; i++) {
           const y = 1 - (i / 25) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4;
           const v = new T.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
-          const sp = mesh(g, new T.ConeGeometry(0.03, 0.4, 4), m, v.x * 0.38, v.y * 0.38, v.z * 0.38);
+          const sp = mesh(g, new T.ConeGeometry(0.022, 0.3 + (i * 7 % 5) * 0.06, 6), m, v.x * 0.38, v.y * 0.38, v.z * 0.38);
           sp.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), v);
         }
       },
       horse(g, c) {
         const m = lam(c, 0.5);
         const pts = [[0, 0.45, 0, 0.14], [0.08, 0.25, 0, 0.16], [0.1, 0.02, 0, 0.17], [0.04, -0.2, 0, 0.14], [-0.06, -0.38, 0, 0.1], [-0.02, -0.52, 0, 0.07]];
-        for (const [x, y, z, r] of pts) mesh(g, new T.SphereGeometry(r, 10, 8), m, x, y, z);
+        const size = (t) => { const k = Math.min(4.999, t * 5), i = Math.floor(k); return pts[i][3] + (pts[i + 1][3] - pts[i][3]) * (k - i) + Math.sin(t * 60) * 0.006; };
+        mesh(g, tube([...pts.map((p) => p.slice(0, 3)), [0.08, -0.58, 0], [0.1, -0.47, 0]], (t) => Math.max(0.02, t < 0.8 ? size(t / 0.8) : 0.07 * (1 - (t - 0.8) * 4)), 30), m);
+        mesh(g, new T.SphereGeometry(0.15, 16, 12), m, 0, 0.47, 0);
         mesh(g, new T.CylinderGeometry(0.03, 0.05, 0.28, 6), m, -0.15, 0.48, 0).rotation.z = Math.PI / 2;
         mesh(g, new T.SphereGeometry(0.035, 6, 6), shine(0x10202c, 1), -0.04, 0.52, 0.1);
       },
       lantern(g, c) {
         const m = lam(c, 0.25);
-        mesh(g, new T.SphereGeometry(0.5, 16, 12), m).scale.set(1.3, 0.9, 0.9);
+        mesh(g, new T.SphereGeometry(0.5, 28, 20), m).scale.set(1.3, 0.9, 0.9);
         mesh(g, new T.ConeGeometry(0.35, 0.5, 4), m, -0.7, 0, 0).rotation.z = Math.PI / 2;
         const rod = mesh(g, new T.TorusGeometry(0.4, 0.02, 6, 16, Math.PI * 0.7), m, 0.25, 0.45, 0);
         rod.rotation.z = 0.3;

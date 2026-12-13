@@ -41,7 +41,8 @@
       alive: new T.MeshBasicMaterial(),   // svítí pořád (nouzová světla, život)
       glass: new T.MeshBasicMaterial({ transparent: true, opacity: 0.12, depthWrite: false }),
       paint: new T.MeshStandardMaterial({ roughness: 0.42, metalness: 0.25, envMapIntensity: 0.7 }),   // lakovaný plech
-      plant: new T.MeshStandardMaterial({ roughness: 0.6, metalness: 0, side: T.DoubleSide }),
+      plant: H9.shapes.leafMaterial(T, time),
+      coral: H9.shapes.coralMaterial(T),
     };
     // Tmavé kouty: podlaha, strop a stěny se u hran plynule ztmaví, jako by se tam světlo nedostalo.
     // Údaje má každý díl v aAo (viz add): podlaha = u kterých čtyř stran stojí zeď,
@@ -108,25 +109,32 @@
     };
     worn(M.metal, 0.75);
     worn(M.paint, 0.4);
+    worn(M.matte, 0.06);
     // Profil otáčený kolem osy (soustruh): body [poloměr, výška]
     const lathe = (pts, seg = 20) => new T.LatheGeometry(pts.map(([r, y]) => new T.Vector2(r, y)), seg);
     // Trup ponorky: tupá příď (+x), dlouhá zúžená záď (-x), délka 1, průměr 1
     const hullR = (t) => 0.5 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 1.6))), 0.55);
     const hullGeo = lathe(Array.from({ length: 25 }, (_, i) => [Math.max(0.002, hullR(i / 24)), i / 24 - 0.5]), 28).rotateZ(-Math.PI / 2);
-    const leafGeo = new T.SphereGeometry(0.5, 8, 6).translate(0, 0.5, 0);           // list roste od spodku nahoru
-    leafGeo.attributes.position.array.forEach((v, i, a) => { if (i % 3 === 1 && v > 0.5) { a[i - 1] *= 1.5 - v; a[i + 1] *= 1.5 - v; } });   // špička listu
     const G = {
       box: new T.BoxGeometry(1, 1, 1),
-      cyl: new T.CylinderGeometry(0.5, 0.5, 1, 16),
-      cone: new T.ConeGeometry(0.5, 1, 6),
-      ball: new T.SphereGeometry(0.5, 14, 10),
-      ring: new T.TorusGeometry(0.5, 0.06, 6, 20),
-      rock: new T.IcosahedronGeometry(0.5, 1),
+      // cyl, ball, ring: malé kusy jednoduché (jsou jich stovky), od velikosti BIG hladké (…Big)
+      cyl: new T.CylinderGeometry(0.5, 0.5, 1, 14),
+      cylBig: new T.CylinderGeometry(0.5, 0.5, 1, 44),
+      cone: new T.ConeGeometry(0.5, 1, 28),
+      ball: new T.SphereGeometry(0.5, 12, 8),
+      ballBig: new T.SphereGeometry(0.5, 28, 18),
+      ring: new T.TorusGeometry(0.5, 0.06, 4, 14),
+      ringBig: new T.TorusGeometry(0.5, 0.06, 6, 56),
+      rock: H9.shapes.rock(T),
       pill: new T.CapsuleGeometry(0.5, 1, 6, 16).scale(1, 0.5, 1),                  // zaoblený válec, výška 1
       hull: hullGeo,
-      leaf: leafGeo,
+      leaf: H9.shapes.leaf(T),
+      coral0: H9.shapes.coral(T, 0),
+      coral1: H9.shapes.coral(T, 1),
+      coral0far: H9.shapes.coral(T, 0, true),
+      coral1far: H9.shapes.coral(T, 1, true),
       pot: lathe([[0.001, -0.5], [0.3, -0.5], [0.34, -0.44], [0.46, 0.34], [0.5, 0.38], [0.5, 0.5], [0.44, 0.5]]),
-      dome: new T.SphereGeometry(0.5, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      dome: new T.SphereGeometry(0.5, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2),
     };
     // Stanice a přípravna se nikdy nekreslí najednou, moře je vidět pořád.
     // Ve stanici je buď výchozí Hlubina 9 (base), nebo vlastní mapa z editoru (custom).
@@ -137,7 +145,9 @@
     // Všechny díly se sbírají a nakonec vykreslí jako InstancedMesh.
     let parts = new Map();
     const tmp = new T.Object3D();
+    const BIG = { cyl: 0.5, ball: 0.5, ring: 0.6 };
     function add(geo, mat, x, y, z, sx, sy, sz, color = 0xffffff, rx = 0, ry = 0, rz = 0, boost = 1, ao = null) {
+      if (BIG[geo] && Math.max(sx, geo === 'ring' ? sy : sz) >= BIG[geo]) geo += 'Big';
       const k = zone + '|' + geo + '|' + mat;
       if (!parts.has(k)) parts.set(k, []);
       tmp.position.set(x, y, z); tmp.rotation.set(rx, ry, rz, 'YXZ'); tmp.scale.set(sx, sy, sz);   // nejdřív otočit, pak naklonit
@@ -145,6 +155,8 @@
       parts.get(k).push({ m: tmp.matrix.clone(), c: new T.Color(color).multiplyScalar(boost), ao });
     }
     const tint = (hex, k) => new T.Color(0xb9c9d4).lerp(new T.Color(hex), k).getHex();
+    // Korál: druh a otočení náhodně, size = výška
+    const reef = (x, y, z, size, color) => add('coral' + (rnd() > 0.55 ? 1 : 0) + (zone === 'sea' ? 'far' : ''), 'coral', x, y, z, size * (0.8 + rnd() * 0.5), size, size * (0.8 + rnd() * 0.5), color, (rnd() - 0.5) * 0.3, rnd() * 6, (rnd() - 0.5) * 0.3);
     const lamps = [], WARM = new T.Color(0xffd2a0);          // teplá barva žárovek
 
     // Stavba z mapy (podlahy, stěny, světla, pulty, průlezy…) je ve funkcích, aby šla zopakovat
@@ -272,7 +284,9 @@
     function plant(X, Y, Z, size, cols = GREENS, n = 9, glow = false) {
       for (let k = 0; k < n; k++) {
         const len = size * (0.6 + rnd() * 0.5);
-        add('leaf', 'plant', X, Y, Z, size * 0.24, len, size * 0.05, cols[k % cols.length], 0.2 + rnd() * 0.8, k * 2.4 + rnd(), 0);
+        // každý list má trochu jinou zelenou, šířku a sklon
+        const green = new T.Color(cols[k % cols.length]).offsetHSL((rnd() - 0.5) * 0.07, -0.2 - rnd() * 0.15, (rnd() - 0.6) * 0.14).getHex();
+        add('leaf', 'plant', X, Y, Z, size * (0.24 + rnd() * 0.14), len, len, green, 0.1 + rnd() * 1.0, k * 2.4 + rnd() * 1.6, (rnd() - 0.5) * 0.3);
       }
       if (glow) for (let k = 0; k < 3; k++) {
         add('ball', 'alive', X + (rnd() - 0.5) * size * 0.7, Y + size * (0.35 + rnd() * 0.35), Z + (rnd() - 0.5) * size * 0.7, 0.07, 0.07, 0.07, 0x9dffc4, 0, 0, 0, 1.6);
@@ -375,10 +389,7 @@
         R('cyl', 'paint', 0, 2.3, -0.45, 1.3, 0.3, 1.3, 0x57486f);
         R('cyl', 'metal', 0, 2.8, -0.45, 0.15, 0.7, 0.15, 0x9fb4c0);
         R('ball', 'alive', 0, 1.45, -0.45, 0.36, 0.28, 0.36, 0xff8fb3, 0, 0, 1.1);
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * PI * 2;
-          R('cone', 'alive', Math.cos(a) * 0.1, 1.22, -0.45 + Math.sin(a) * 0.1, 0.05, 0.35, 0.05, 0xff8fb3, PI, 0, 0.9);
-        }
+        R('coral0', 'coral', 0, 1.42, -0.45, 0.42, 0.5, 0.42, 0xff8fb3, PI);      // chapadla
         for (let k = 0; k < 6; k++) R('ball', 'glass', (rnd() - 0.5) * 0.6, 0.6 + rnd() * 1.4, -0.45 + (rnd() - 0.5) * 0.6, 0.08, 0.08, 0.08, 0xffffff);
         R('ring', 'glow', 0, 1.7, -0.45, 1.15, 1.15, 0.6, c, PI / 2, 0, 1.6);
         R('box', 'metal', 0.95, 0.9, -0.35, 0.08, 1.8, 0.08, 0x3c4d58);             // obrazovka na rameni
@@ -442,7 +453,7 @@
         R('box', 'metal', 0, 0.4, -0.45, 2.0, 0.8, 0.9, 0x2d6068);
         R('box', 'glass', 0, 1.35, -0.45, 1.9, 1.1, 0.8, 0x7ffcf0);
         R('box', 'glow', 0, 0.83, -0.45, 1.8, 0.04, 0.7, 0x2ee6d6, 0, 0, 0.8);
-        for (let i = 0; i < 5; i++) R('cone', 'alive', -0.7 + i * 0.35, 1.0 + rnd() * 0.3, -0.45 + (rnd() - 0.5) * 0.4, 0.1, 0.35 + rnd() * 0.3, 0.1, [0xff6f91, 0xffb45c, 0xb58cff][i % 3], 0, 0, 0.8);
+        for (let i = 0; i < 5; i++) { const h = 0.35 + rnd() * 0.35; R('coral' + i % 2, 'coral', -0.7 + i * 0.35, 0.85, -0.45 + (rnd() - 0.5) * 0.3, h, h, h, [0xff6f91, 0xffb45c, 0xb58cff][i % 3]); }
         R('cyl', 'metal', 0.6, 2.05, -0.45, 0.3, 0.3, 0.3, 0xffc94d);
         R('cone', 'metal', 0.6, 1.82, -0.45, 0.3, 0.2, 0.3, 0xffc94d, PI);
       },
@@ -509,7 +520,7 @@
       add('cyl', 'metal', X, 9.6, Z, 0.95, 0.24, 0.95, 0x3c4d58);
       add('cyl', 'glass', X, 7.85, Z, 0.85, 3.3, 0.85, 0xaaffcc);
       add('cyl', 'glow', X, 6.26, Z, 0.7, 0.03, 0.7, 0x5dffa0, 0, 0, 0, 1.5);
-      for (let k = 0; k < 10; k++) add('leaf', 'plant', X + (rnd() - 0.5) * 0.25, 6.25, Z + (rnd() - 0.5) * 0.25, 0.14, 2.2 + rnd() * 1.0, 0.04, GREENS[k % 4], (rnd() - 0.5) * 0.25, rnd() * 6, (rnd() - 0.5) * 0.25);
+      for (let k = 0; k < 10; k++) add('leaf', 'plant', X + (rnd() - 0.5) * 0.25, 6.25, Z + (rnd() - 0.5) * 0.25, 0.16, 2.2 + rnd() * 1.0, 0.4, GREENS[k % 4], (rnd() - 0.5) * 0.25, rnd() * 6, (rnd() - 0.5) * 0.25);
       for (let k = 0; k < 8; k++) add('ball', 'glass', X + (rnd() - 0.5) * 0.5, 6.6 + rnd() * 2.6, Z + (rnd() - 0.5) * 0.5, 0.07, 0.07, 0.07, 0xffffff);
     }
     for (let i = 0; i < 5; i++) {
@@ -600,9 +611,8 @@
       add('cyl', 'metal', X, 3.75, Z, 4.4, 0.4, 4.4, 0x2d6068);
       add('cyl', 'glow', X, 0.62, Z, 3.9, 0.05, 3.9, 0x2ee6d6, 0, 0, 0, 0.8);
       for (let i = 0; i < 16; i++) {
-        const a = rnd() * 7, r = rnd() * 1.5, h = 0.5 + rnd() * 1.2;
-        add('cone', 'alive', X + Math.cos(a) * r, 0.6 + h / 2, Z + Math.sin(a) * r, 0.22, h, 0.22,
-          [0xff6f91, 0xffb45c, 0xb58cff][i % 3], 0, 0, (rnd() - 0.5) * 0.5, 0.75);
+        const a = rnd() * 7, r = rnd() * 1.5;
+        reef(X + Math.cos(a) * r, 0.62, Z + Math.sin(a) * r, 0.5 + rnd() * 1.1, [0xff6f91, 0xffb45c, 0xb58cff][i % 3]);
       }
       add('box', 'metal', X, 0.95, wz(4.75), 1.3, 0.12, 0.5, 0xc8d8e0, 0.4);
       add('box', 'glow', X, 1.03, wz(4.77), 1.0, 0.04, 0.3, 0x2ee6d6, 0.4, 0, 0, 1.2);
@@ -680,8 +690,8 @@
         m.position.set(x, -0.47, 0); m.scale.set(sx, sy, sz); m.rotation.set(rx, ry, 0);
         hinge.add(m);
       };
-      part(G.ball, lidMat, 0, 0.22, 0.95, 0.95);
-      part(G.ring, lidTrim, s * 0.15, 0.45, 0.45, 1.4, 0, Math.PI / 2);
+      part(G.ballBig, lidMat, 0, 0.22, 0.95, 0.95);
+      part(G.ringBig, lidTrim, s * 0.15, 0.45, 0.45, 1.4, 0, Math.PI / 2);
       for (let i = 0; i < 3; i++) part(G.box, lidTrim, s * 0.15, 0.04, 0.44, 0.05, (i * Math.PI) / 3);
       lidGeos.push(...H9.mergeByMat(T, hinge));
       hinge.userData = { s, open: 0, want: 0 };
@@ -778,7 +788,7 @@
       }
       for (let i = 0; i < 14; i++) {
         const [X, Z] = P(0.6 + rnd() * 0.3 + (i % 2) * 6.8, 3.6 + rnd() * 2.2), h = 0.7 + rnd() * 1.3;
-        add('leaf', 'plant', X, 9.8, Z, 0.2, h, 0.05, GREENS[i % 4], PI - (rnd() - 0.5) * 0.4, rnd() * 6, 0);
+        add('leaf', 'plant', X, 9.8, Z, 0.26, h, h * 0.5, GREENS[i % 4], PI - (rnd() - 0.5) * 0.4, rnd() * 6, 0);
       }
       // Květináče s rostlinami po stanici
       for (const [L, cx, cz, size] of [[1, 10.6, 9.6, 1.1], [1, 19.4, 9.6, 1.1], [1, 10.55, 18.45, 0.9], [1, 19.45, 18.45, 0.9],
@@ -854,8 +864,7 @@
       for (const [cx, cz] of [[1.4, 1.0], [6.6, 5.6]]) {
         const [PX, PZ] = P(cx, cz);
         add('cyl', 'metal', PX, 0.3, PZ, 0.8, 0.6, 0.8, 0x2d6068);
-        for (let i = 0; i < 6; i++) add('cone', 'alive', PX + (rnd() - 0.5) * 0.5, 0.8, PZ + (rnd() - 0.5) * 0.5, 0.14, 0.5 + rnd() * 0.5, 0.14,
-          [0xff6f91, 0xffb45c, 0xb58cff][i % 3], (rnd() - 0.5) * 0.5, 0, (rnd() - 0.5) * 0.5, 0.8);
+        for (let i = 0; i < 4; i++) reef(PX + (rnd() - 0.5) * 0.45, 0.58, PZ + (rnd() - 0.5) * 0.45, 0.5 + rnd() * 0.5, [0xff6f91, 0xffb45c, 0xb58cff][i % 3]);
       }
     }
     {                                                        // čerpadla: tlakoměry na stěně
@@ -934,11 +943,7 @@
       for (const cx of [11.2, 18.8]) {
         const [cX, cZ] = P(cx, 13);
         add('cyl', 'metal', cX, LY + 0.3, cZ, 1.4, 0.6, 1.4, 0x2d6068);
-        for (let i = 0; i < 9; i++) {
-          const h = 0.5 + rnd() * 1.1;
-          add('cone', 'alive', cX + (rnd() - 0.5) * 0.9, LY + 0.6 + h / 2, cZ + (rnd() - 0.5) * 0.9, 0.2, h, 0.2,
-            [0xff6f91, 0x3ff0d0, 0xb58cff][i % 3], (rnd() - 0.5) * 0.4, 0, (rnd() - 0.5) * 0.4, 0.8);
-        }
+        for (let i = 0; i < 6; i++) reef(cX + (rnd() - 0.5) * 0.8, LY + 0.58, cZ + (rnd() - 0.5) * 0.8, 0.5 + rnd() * 0.9, [0xff6f91, 0x3ff0d0, 0xb58cff][i % 3]);
       }
       for (const s of [3.2, 6.2]) add('ring', 'glow', wx(15), LY + 0.03, wz(10.6), s, s, 0.4, 0x7fe8ff, Math.PI / 2, 0, 0, 1.1);
       // Sloupy, které drží přípravnu nad dnem
@@ -978,17 +983,13 @@
       const x = (rnd() - 0.5) * 120, z = (rnd() - 0.5) * 100;
       if (inside(x, z, 2)) continue;
       const c = [0xff6f91, 0xffa95c, 0xb58cff, 0x3ff0d0][i % 4], y = -1.2 + bump(x, z);
-      for (let k = 0; k < 4; k++) {
-        const h = 0.6 + rnd() * 2;
-        add('cone', 'alive', x + (rnd() - 0.5), y + h / 2, z + (rnd() - 0.5), 0.25, h, 0.25, c, (rnd() - 0.5) * 0.7, 0, (rnd() - 0.5) * 0.7, 0.45);
-      }
+      for (let k = 0; k < 2; k++) reef(x + (rnd() - 0.5) * 1.6, y - 0.05, z + (rnd() - 0.5) * 1.6, 0.6 + rnd() * 1.9, c);
     }
     zone = 'station';
     for (let i = 0; i < 24; i++) {
       const a = rnd() * 7, r = 7 + rnd() * 2, x = Math.cos(a) * r, z = 9 + Math.sin(a) * r;
       if (Math.abs(z - 9) < 3.2 || Math.abs(x) < 3) continue;
-      const h = 0.5 + rnd() * 1.6;
-      add('cone', 'alive', x, -1.2 + h / 2, z, 0.35, h, 0.35, [0xff6f91, 0x3ff0d0, 0xb58cff][i % 3], 0, 0, (rnd() - 0.5) * 0.6, 0.8);
+      reef(x, -1.22, z, 0.7 + rnd() * 1.5, [0xff6f91, 0x3ff0d0, 0xb58cff][i % 3]);
     }
 
     // ---------- hotové díly do scény ----------
@@ -1085,7 +1086,7 @@
     scene.add(plankton);
 
     // ---------- ryby ----------
-    const fishGeo = new T.SphereGeometry(0.5, 8, 6);
+    const fishGeo = new T.SphereGeometry(0.5, 10, 7);
     fishGeo.scale(1.5, 0.75, 0.3);
     {
       const p = fishGeo.attributes.position; // ocas: zadní část se zúží a rozšíří do ploutve
@@ -1110,18 +1111,13 @@
 
     // ---------- medúzy a obří rejnok ----------
     const jellies = [];
-    const jellyGeo = [new T.SphereGeometry(1, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2)];
-    for (let k = 0; k < 7; k++) {
-      const a = (k / 7) * Math.PI * 2;
-      jellyGeo.push(new T.CylinderGeometry(0.025, 0.025, 2.2 + (k % 3) * 0.5, 4).translate(Math.cos(a) * 0.6, -1.2, Math.sin(a) * 0.6));
-    }
-    const jellyShape = H9.merge(jellyGeo);
+    const jellyShape = H9.shapes.jelly(T, 1);
     for (let i = 0; i < 12; i++) {
       const g = new T.Group(), c = [0xff8fd0, 0x7fd8ff, 0xb58cff][i % 3];
       const bell = new T.Mesh(jellyShape,
-        new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.4, side: T.DoubleSide, depthWrite: false }));
+        H9.shapes.jellyMaterial(T, c, 0.6));
       const heart = new T.Mesh(G.ball, new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(1.5) }));
-      heart.scale.setScalar(0.6); heart.position.y = 0.35;
+      heart.scale.set(0.55, 0.38, 0.55); heart.position.y = 0.35;
       g.add(bell, heart);
       const a = (i / 12) * Math.PI * 2;
       g.position.set(Math.cos(a) * 38, 5, Math.sin(a) * 27);
@@ -1143,7 +1139,7 @@
     };
     const manta = new T.Group();
     manta.add(new T.Mesh(rayShape, mantaMat));
-    const mBody = new T.Mesh(G.ball, mantaMat); mBody.scale.set(1.6, 0.7, 4); manta.add(mBody);
+    const mBody = new T.Mesh(G.ballBig, mantaMat); mBody.scale.set(1.6, 0.7, 4); manta.add(mBody);
     const mTail = new T.Mesh(G.cone, mantaMat); mTail.scale.set(0.25, 5, 0.25); mTail.rotation.x = Math.PI / 2; mTail.position.z = 4; manta.add(mTail);
     for (let i = 0; i < 8; i++) {
       const s = new T.Mesh(G.ball, M.alive);

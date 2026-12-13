@@ -36,6 +36,7 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
 | `js/account.js` | Moje stanice: účet, bubliny, obchod, sbírka, statistiky, žebříček | ✓ | – |
 | `js/editor.js` | vlastní mapy: editor na plátně, koncepty v prohlížeči, okno Mapy (zveřejněné mapy, hodnocení), `H9.maps` | ✓ | – |
 | `js/rooms.js` | Veřejné hry: okno se seznamem místností (`list_rooms`) a ohlašování veřejné místnosti hostitelem (`H9.rooms.beat` z časovače místnosti) | ✓ | – |
+| `js/shapes.js` | společné tvary: listy, korály, balvany, medúzy, ohnuté trubky, zaoblené díly robotů | ✓ | – |
 | `js/textures.js` | povrchy stanice kreslené kódem: plechy, nýty, rez, škrábance | ✓ | – |
 | `js/world.js` | 3D stanice, přípravna, moře, světla | ✓ | – |
 | `js/sea.js` | zvířata u oken, míření na ně (skenování a fotky) | ✓ | – |
@@ -229,6 +230,11 @@ node tests/run.js
   - Stěny, stropy a podlahy jsou jeden obrázek 2048 × 2048 z `textures.js` (`station`, po čtyřech dlaždicích).
     Dlaždici vybírá `aTile` podle místa ve `flush()`. Nekresli na ně mříže ani poklopy, pletly by se s průlezy.
   - Trubky, rámy a pulty (`metal`, `paint`) mají škrábance a rez ze společného vzoru `wear` (funkce `worn` ve `world.js`).
+  - Tvary z přírody (`shapes.js`) nesmí být pravidelné. Listu dává ohyb a zoubky až shader podle místa, takže je každý jiný
+    a pořád je to jedno kreslení. Korály na mořském dně mají jednodušší tvar (`…far`).
+  - `cyl`, `ball` a `ring` si `add()` podle velikosti sám přepne na hladké (`cylBig`…). Malé kusy nech jednoduché, jsou jich stovky.
+  - Robot: tělo je `hexLathe` (šestihran s oblými hranami), odřený lak dělá `scuffed`, noha má barvy dílů uložené ve tvaru.
+    Po změně zkontroluj všechny ozdoby, ducha i zhaslého robota.
   - Stejnou stanici používá i studio seriálu (`serial/studio.html`). Nový skript pro `world.js` přidej i tam.
   - Při výpadku proudu nesmí být větší tma než dřív, jinak má sabotér výhodu.
 - **Uvolňuj paměť:** co vznikne během hry, musí mít `dispose()`. Díly v `sharedParts()`
