@@ -29,45 +29,12 @@
     const time = { value: 0 };
     const rnd = (() => { let s = 90210; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
 
-    // ---------- textury ----------
-    function canvasTex(size, draw) {
-      const c = document.createElement('canvas');
-      c.width = c.height = size;
-      draw(c.getContext('2d'), size);
-      const t = new T.CanvasTexture(c);
-      t.colorSpace = T.SRGBColorSpace;
-      t.anisotropy = 8;
-      return t;
-    }
-    const grain = (g, s, n, a) => {
-      for (let i = 0; i < n; i++) {
-        g.fillStyle = (rnd() > 0.5 ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + a * rnd() + ')';
-        g.fillRect(rnd() * s, rnd() * s, 1 + rnd() * 14, 1);
-      }
-    };
-    const panelTex = canvasTex(256, (g, s) => {
-      g.fillStyle = '#c3d0d8'; g.fillRect(0, 0, s, s);
-      grain(g, s, 900, 0.12);
-      g.strokeStyle = '#5c6d78'; g.lineWidth = 5; g.strokeRect(3, 3, s - 6, s - 6);
-      g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2; g.strokeRect(9, 9, s - 18, s - 18);
-      g.fillStyle = 'rgba(40,60,75,.28)'; g.fillRect(28, 60, s - 56, 8); g.fillRect(28, 178, s - 56, 8);
-      g.fillStyle = '#64757f';
-      for (const x of [20, s - 20]) for (const y of [20, 128, s - 20]) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
-    });
-    const floorTex = canvasTex(256, (g, s) => {
-      g.fillStyle = '#8496a1'; g.fillRect(0, 0, s, s);
-      grain(g, s, 1400, 0.14);
-      g.fillStyle = 'rgba(255,255,255,.16)';
-      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-        g.save(); g.translate(16 + x * 32, 16 + y * 32); g.rotate((x + y) % 2 ? 0.8 : -0.8);
-        g.fillRect(-8, -2, 16, 4); g.restore();
-      }
-      g.strokeStyle = '#43535e'; g.lineWidth = 6; g.strokeRect(0, 0, s, s);
-    });
+    // Povrchy z textures.js: wall = obrázek pro stěny a podlahy, wear = odřeniny a rez pro ostatní díly
+    const wallTex = H9.textures.station(T), wearTex = H9.textures.wear(T);
 
     const M = {
-      panel: new T.MeshLambertMaterial({ map: panelTex }),
-      floor: new T.MeshLambertMaterial({ map: floorTex }),
+      panel: new T.MeshLambertMaterial({ map: wallTex }),
+      floor: new T.MeshLambertMaterial({ map: wallTex }),
       metal: new T.MeshStandardMaterial({ roughness: 0.32, metalness: 0.8, envMapIntensity: 0.6 }),
       matte: new T.MeshLambertMaterial(),
       glow: new T.MeshBasicMaterial(),    // při výpadku proudu zhasne
@@ -79,11 +46,37 @@
     // Tmavé kouty: podlaha, strop a stěny se u hran plynule ztmaví, jako by se tam světlo nedostalo.
     // Údaje má každý díl v aAo (viz add): podlaha = u kterých čtyř stran stojí zeď,
     // stěna = [výška nad podlahou, kolik chybí do stropu, -1, výška dílu].
-    const corners = (s) => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aAo; varying vec4 vAo; varying vec3 vLp;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAo = aAo; vLp = position;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vAo; varying vec3 vLp;')
+    // aTile = [která ze čtyř dlaždic (+4 = zrcadlově), 0 stěna / 1 strop / 2 podlaha]. Na stěně výška
+    // v obrázku odpovídá výšce v místnosti, takže parapet má spodek stěny a překlad nad dveřmi vršek.
+    const AT_WORLD = `
+      #ifdef USE_INSTANCING
+        vW = (instanceMatrix * vec4(position, 1.)).xyz; vN = mat3(instanceMatrix) * normal;
+      #else
+        vW = position; vN = normal;
+      #endif`;
+    // Vzor se promítá podle toho, kam plocha míří, jinak by se na stěnách šikmo rozmazal
+    const WEAR_UV = `vec3 an = abs(vN);
+          vec2 wp = an.y > max(an.x, an.z) ? vW.xz : (an.x > an.z ? vW.zy : vW.xy);`;
+    const surface = (s) => {
+      s.uniforms.uWear = { value: wearTex };
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aAo; attribute vec2 aTile; varying vec4 vAo; varying vec3 vLp; varying vec3 vW; varying vec3 vN;')
+        .replace('#include <uv_vertex>', `#include <uv_vertex>
+          vec2 q = uv;
+          if (aAo.z < -.5) q.y = (aAo.x + (position.y + .5) * aAo.w) / (aAo.x + aAo.y + aAo.w);
+          if (aTile.x > 3.5) q.x = 1. - q.x;
+          q = .004 + q * .992;
+          vMapUv = vec2((mod(aTile.x, 4.) + q.x) * .25, aTile.y < .5 ? .5 + q.y * .5 : (aTile.y < 1.5 ? .25 : 0.) + q.y * .25);`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAo = aAo; vLp = position;' + AT_WORLD);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vAo; varying vec3 vLp; varying vec3 vW; varying vec3 vN; uniform sampler2D uWear;')
+        // Mokrý odlesk při pohledu podél plechu. Násobí světlo, takže ve tmě nesvítí.
+        .replace('#include <opaque_fragment>', `float sheen = 1. - abs(dot(normal, normalize(vViewPosition)));
+          outgoingLight *= 1. + sheen * sheen * sheen * 1.1 * (.35 + patina.r);
+          #include <opaque_fragment>`)
         .replace('#include <color_fragment>', `#include <color_fragment>
+          ${WEAR_UV}
+          vec3 patina = texture2D(uWear, wp * .085).rgb;               // velké skvrny přes víc dlaždic, ať se vzor neopakuje
+          diffuseColor.rgb *= 1.05 + patina.r * .7;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.15, .72, .5), patina.g * .6);
           vec4 ao;
           if (vAo.z < -.5) {
             ao = vec4(vAo.x + (vLp.y + .5) * vAo.w, vAo.y + (.5 - vLp.y) * vAo.w, 9., 9.);
@@ -92,7 +85,29 @@
           ao = 1. - ao * ao * .62;
           diffuseColor.rgb *= ao.x * ao.y * ao.z * ao.w;`);
     };
-    M.panel.onBeforeCompile = M.floor.onBeforeCompile = corners;
+    M.panel.onBeforeCompile = M.floor.onBeforeCompile = surface;
+    // Trubky, rámy, pulty a skříně: skvrny, škrábance a rez. rust = jak moc rezaví.
+    // Nejde o další obrázek na každý díl, jen o společný vzor podle místa ve světě.
+    const worn = (mat, rust) => {
+      mat.onBeforeCompile = (s) => {
+        s.uniforms.uWear = { value: wearTex };
+        s.uniforms.uRust = { value: rust };
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vN;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>' + AT_WORLD);
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vN; uniform sampler2D uWear; uniform float uRust;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            ${WEAR_UV}
+            vec3 worn = texture2D(uWear, wp * .42).rgb;
+            float rust = worn.g * uRust;
+            diffuseColor.rgb *= .68 + worn.r * .6;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .075, .03), rust);
+            diffuseColor.rgb += worn.b * .07 * (1. - rust);`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (.6 - worn.r) * .45 + rust * .5, .08, 1.);')
+          .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - rust * .85;');
+      };
+    };
+    worn(M.metal, 0.75);
+    worn(M.paint, 0.4);
     // Profil otáčený kolem osy (soustruh): body [poloměr, výška]
     const lathe = (pts, seg = 20) => new T.LatheGeometry(pts.map(([r, y]) => new T.Vector2(r, y)), seg);
     // Trup ponorky: tupá příď (+x), dlouhá zúžená záď (-x), délka 1, průměr 1
@@ -988,6 +1003,13 @@
         if (mat === 'panel' || mat === 'floor') {              // stejný tvar, navíc jen údaje o tmavých koutech
           shape = new T.BufferGeometry().copy(G[geo]);
           shape.setAttribute('aAo', new T.InstancedBufferAttribute(new Float32Array(list.flatMap((p) => p.ao || [0, 0, 0, 0])), 4));
+          // Která dlaždice kam patří, určuje místo: pokaždé stejně a vedle sebe různě. Nejvíc je obyčejných.
+          const tiles = list.flatMap((p) => {
+            const e = p.m.elements, h = Math.abs(Math.sin(e[12] * 12.9898 + e[13] * 3.7 + e[14] * 78.233) * 43758.5453) % 1;
+            const kind = mat === 'floor' ? 2 : p.ao && p.ao[2] === -1 ? 0 : 1;
+            return [[0, 1, 0, 2, 1, 0, 2, 3][Math.floor(h * 8)] + (Math.floor(h * 64) % 2 ? 4 : 0), kind];
+          });
+          shape.setAttribute('aTile', new T.InstancedBufferAttribute(new Float32Array(tiles), 2));
           if (where === 'custom') lidGeos.push(shape);         // uvolní se s vlastní mapou
         }
         const im = new T.InstancedMesh(shape, M[mat], list.length);

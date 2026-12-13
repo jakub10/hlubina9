@@ -36,6 +36,7 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
 | `js/account.js` | Moje stanice: účet, bubliny, obchod, sbírka, statistiky, žebříček | ✓ | – |
 | `js/editor.js` | vlastní mapy: editor na plátně, koncepty v prohlížeči, okno Mapy (zveřejněné mapy, hodnocení), `H9.maps` | ✓ | – |
 | `js/rooms.js` | Veřejné hry: okno se seznamem místností (`list_rooms`) a ohlašování veřejné místnosti hostitelem (`H9.rooms.beat` z časovače místnosti) | ✓ | – |
+| `js/textures.js` | povrchy stanice kreslené kódem: plechy, nýty, rez, škrábance | ✓ | – |
 | `js/world.js` | 3D stanice, přípravna, moře, světla | ✓ | – |
 | `js/sea.js` | zvířata u oken, míření na ně (skenování a fotky) | ✓ | – |
 | `js/music.js` | hudba z kalimby (syntéza, žádné nahrávky), nálady menu/lobby/game/meeting | ✓ | – |
@@ -225,6 +226,10 @@ node tests/run.js
   - Tmavé kouty dělá `corners` ve `world.js` podle údaje `aAo` (u podlahy a stropu strany se zdí, u stěn výška).
   - Stín pod robotem (`shade` v `robots.js`) je součást robota. Nekresli ho zvlášť, prozradil by neviditelné.
   - Odlesky v kovu a skle dává malá tmavá místnost `reflections()` v `game.js`.
+  - Stěny, stropy a podlahy jsou jeden obrázek 2048 × 2048 z `textures.js` (`station`, po čtyřech dlaždicích).
+    Dlaždici vybírá `aTile` podle místa ve `flush()`. Nekresli na ně mříže ani poklopy, pletly by se s průlezy.
+  - Trubky, rámy a pulty (`metal`, `paint`) mají škrábance a rez ze společného vzoru `wear` (funkce `worn` ve `world.js`).
+  - Stejnou stanici používá i studio seriálu (`serial/studio.html`). Nový skript pro `world.js` přidej i tam.
   - Při výpadku proudu nesmí být větší tma než dřív, jinak má sabotér výhodu.
 - **Uvolňuj paměť:** co vznikne během hry, musí mít `dispose()`. Díly v `sharedParts()`
   jsou společné, ty neuvolňuj.
