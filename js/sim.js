@@ -16,10 +16,20 @@
   const W = () => cfg.WEAPONS;
   const inVent = (p) => p.vent !== null && p.vent !== undefined;
   const SABOTAGE = {
-    lights: 'Výpadek proudu! Oprava: Generátor',
-    flood: 'Tunel se zaplavuje! Oprava: Čerpadla',
-    noise: 'Mapa a seznam úkolů jsou rušené! Oprava: Sonar',
+    lights: 'Výpadek proudu!',
+    flood: 'Tunel se zaplavuje!',
+    noise: 'Mapa a seznam úkolů jsou rušené!',
   };
+  // Místnost, kde se sabotáž opravuje. Na vlastní mapě je jinde a jinak se jmenuje.
+  function fixRoom(type) {
+    const f = Object.hasOwn(d.FIXES, type) ? d.FIXES[type] : null, room = f && d.byId[f.area];
+    return room ? room.name : '';
+  }
+  // Text poplachu. Vlastní mapa nemusí mít tunel.
+  function sabotageText(type) {
+    const room = fixRoom(type);
+    return (type === 'flood' && d.mapKey ? 'Voda stoupá!' : SABOTAGE[type]) + (room ? ' Oprava: ' + room : '');
+  }
 
   // Ověří krok hráče. Platí v kole i v přípravně. Při odmítnutí zvýší p.tp,
   // takže si klient vezme polohu od hostitele a staré zprávy přestanou platit.
@@ -904,6 +914,6 @@
     heightOf(o, eid) { return this.lift && this.lift.id === eid ? this.liftY() : d.heightAt(o.level, o.x, o.z); }
   }
 
-  root.H9 = Object.assign(H9, { Sim, applyMove, refill, SABOTAGE });
-  if (typeof module !== 'undefined' && module.exports) module.exports = { Sim, applyMove, refill };
+  root.H9 = Object.assign(H9, { Sim, applyMove, refill, SABOTAGE, fixRoom, sabotageText });
+  if (typeof module !== 'undefined' && module.exports) module.exports = { Sim, applyMove, refill, SABOTAGE, sabotageText };
 })(typeof window !== 'undefined' ? window : globalThis);

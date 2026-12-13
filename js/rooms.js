@@ -75,8 +75,29 @@
     }
     loading = false;
   }
+  // ---------- upozornění na cizí lidi ----------
+  // Ukáže se před prvním otevřením seznamu a před prvním zveřejněním místnosti. Pamatuje si to jen tenhle prohlížeč.
+  const KEY = 'hlubina9-verejne';
+  let seen = false, next = null;
+  const agreed = () => { try { return seen || localStorage.getItem(KEY) === '1'; } catch (e) { return seen; } };
+  function consent(then) {
+    if (agreed()) { then(); return; }
+    next = then;
+    $('strangers').hidden = false;
+    $('str-code').focus();
+  }
+  function answer(yes) {
+    const then = next;
+    next = null;
+    $('strangers').hidden = true;
+    if (!yes) return;
+    seen = true;
+    try { localStorage.setItem(KEY, '1'); } catch (e) { /* bez ukládání se příště zeptá znovu */ }
+    if (then) then();
+  }
   function open() {
     if (!hooks.inMenu()) return;
+    if (!agreed()) { consent(open); return; }
     $('rooms').hidden = false;
     $('roomlist').replaceChildren(el('p', 'rm-empty', 'Načítám…'));
     $('roommsg').textContent = '';
@@ -133,7 +154,7 @@
   }
 
   H9.rooms = {
-    open,
+    open, agreed, consent,
     beat: announce,
     // Pro nastavení: proč místnost není veřejná, i když je tak nastavená
     problem: () => (!cloud.on ? 'Online seznam teď není zapnutý.' : !cloud.user ? 'Veřejnou hru může založit jen přihlášený hráč.' : ''),
@@ -141,6 +162,8 @@
       hooks = h;
       $('b-rooms').hidden = !cloud.on;
       $('b-rooms').addEventListener('click', open);
+      $('str-code').addEventListener('click', () => answer(false));
+      $('str-go').addEventListener('click', () => answer(true));
       $('roomrefresh').addEventListener('click', refresh);
       $('roomclose').addEventListener('click', close);
     },

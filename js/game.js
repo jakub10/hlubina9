@@ -16,6 +16,8 @@
     if (text !== undefined) n.textContent = text;
     return n;
   };
+  // Na dotykové obrazovce se neukazují klávesy
+  const touch = () => window.matchMedia('(pointer: coarse)').matches;
   const R = 0.34, WALK = 4.1, RUN = 6, SEND_MS = 70;
 
   let T, scene, camera, renderer, composer, bloom, smooth, warm, world, torch, marker, pearl, trail;
@@ -91,7 +93,7 @@
   const riding = () => !!(F && F.lf && F.lf[2]);
   const nameOf = (id) => { const p = S.roster.find((q) => q.id === id); return p ? p.look.name : '?'; };
   const jammed = () => !!(F && F.sb && F.sb[0] === 'noise');
-  const DIALOGS = ['settings', 'wardrobe', 'sabmenu', 'map', 'maps'];
+  const DIALOGS = ['settings', 'wardrobe', 'sabmenu', 'map', 'maps', 'pause'];
   const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
   const busy = () => !(playing() || inLobby()) || mg.isOpen || DIALOGS.some((id) => !$(id).hidden);
   function closeDialogs() {
@@ -114,12 +116,17 @@
     } catch (e) { timer = setInterval(beat, 33); }
     return () => { if (worker) worker.terminate(); clearInterval(timer); };
   }
+  // Uložené „Veřejná“ platí, až když hráč viděl upozornění na cizí lidi (rooms.js)
+  function roomSettings() {
+    const saved = store.get('settings');
+    return saved && typeof saved === 'object' && !H9.rooms.agreed() ? { ...saved, public: 0 } : saved;
+  }
   async function hostGame(online) {
     let link = null;
     const room = new H9.Room((id, m) => {
       if (id === 'host') receive(m.t === 's' ? JSON.parse(JSON.stringify(m)) : m);
       else if (link) link.send(id, m);
-    }, store.get('settings'));
+    }, roomSettings());
     room.join('host', wearable(look), true);
     room.setMod(modForRoom());
     room.setMap(H9.maps.active());
@@ -537,6 +544,11 @@
     $('role').style.color = hex(role().color);
     buildActions();
     taskSig = '';
+    showRole();
+  }
+  // Velká karta s rolí: na začátku kola a znovu po klepnutí na roli. Jen text, v kole nic nemění.
+  let roleT = 0;
+  function showRole() {
     const box = $('reveal');
     box.querySelector('span').replaceChildren(H9.icon(role().icon));
     box.querySelector('span').style.color = hex(role().color);
@@ -545,13 +557,34 @@
     box.querySelector('p').textContent = role().desc;
     const hunters = list(S.game.hunters, 4).filter((id) => typeof id === 'string' && id !== S.you);
     box.querySelector('small').textContent = list(you().mates, 3).length ? 'S tebou: ' + you().mates.map(nameOf).join(', ')
-      : hunters.length && !isSab() ? 'Lovec: ' + hunters.map(nameOf).join(', ') : gmode() === 2 ? 'Zhasínáš klávesou F, až budeš mít nástroj'
-        : role().ability ? 'Schopnost použiješ klávesou G' : '';
+      : hunters.length && !isSab() ? 'Lovec: ' + hunters.map(nameOf).join(', ') : gmode() === 2 ? (touch() ? 'Zhasínáš tlačítkem s nástrojem, až nějaký najdeš' : 'Zhasínáš klávesou F, až budeš mít nástroj')
+        : role().ability ? (touch() ? 'Schopnost použiješ tlačítkem ' + role().ability : 'Schopnost použiješ klávesou G') : '';
     if (modName()) box.querySelector('small').textContent += (box.querySelector('small').textContent ? ' · ' : '') + 'Vlastní mód: ' + modName();
     if (mapName()) box.querySelector('small').textContent += (box.querySelector('small').textContent ? ' · ' : '') + 'Mapa: ' + mapName();
     box.hidden = false;
-    const shown = S;
-    setTimeout(() => { if (!S || S.phase === shown.phase) box.hidden = true; }, 5000);
+    clearTimeout(roleT);
+    roleT = setTimeout(() => { box.hidden = true; }, 5000);
+  }
+  // Menu v kole: hra běží dál, proto se v něm nic nezastavuje
+  function openPause() {
+    if (!inGame() || S.game.state === 'end' || !$('pause').hidden) return;
+    closeDialogs();
+    releaseMouse();
+    $('reveal').hidden = true;
+    askLeave(false);
+    paintSound();
+    $('pause').hidden = false;
+    $('p-back').focus();
+  }
+  function paintSound() { $('p-sound').replaceChildren(H9.icon(snd.muted ? 'mute' : 'sound'), document.createTextNode(snd.muted ? 'Zapnout zvuk' : 'Vypnout zvuk')); }
+  function askLeave(ask) {
+    $('p-main').hidden = ask;
+    $('p-sure').hidden = !ask;
+    const others = !!(session && session.room && session.room.members.size > 1);
+    $('p-text').textContent = !ask ? 'Hra mezitím běží dál.'
+      : others ? 'Jsi hostitel. Když odejdeš, hra skončí všem hráčům.'
+        : session && session.online && !session.room ? 'Tvého robota převezme autopilot a do tohohle kola se už nevrátíš.' : 'Kolo skončí a výsledek se neuloží.';
+    if (ask) $('p-stay').focus();
   }
   function showEnd() {
     const r = S.game.result || {}, mine = role().team;
@@ -577,7 +610,7 @@
     else if (mapName()) $('end-saved').textContent = 'Hrálo se na vlastní mapě „' + mapName() + '“, výsledek se neukládá.';
     else H9.account.finished(round).then((text) => { if (session === shown && !$('end').hidden) $('end-saved').textContent = text; });
     $('end').hidden = false;
-    if (won) snd.win(); else snd.lose();
+    if (won) snd.win(); else if (r.winner === 'draw') snd.draw(); else snd.lose();
   }
 
   // =================== přípravna ===================
@@ -741,7 +774,11 @@
         const b = el('button', '', sign > 0 ? '+' : '−');
         b.type = 'button';
         b.setAttribute('aria-label', label + ': ' + s.label);
-        b.onclick = () => { snd.click(); changeSettings({ [s.key]: S.settings[s.key] + sign * s.step }); };
+        b.onclick = () => {
+          snd.click();
+          const set = () => S && changeSettings({ [s.key]: S.settings[s.key] + sign * s.step });
+          if (s.key === 'public' && sign > 0) H9.rooms.consent(set); else set();
+        };
         return b;
       };
       row.append(text, btn(-1, 'Méně'), val, btn(1, 'Více'));
@@ -968,7 +1005,7 @@
   }
   function openSabMenu() {
     releaseMouse();
-    $('sablist').replaceChildren(...[['lights', 'Vypnout světla'], ['flood', 'Zaplavit tunel'], ['noise', 'Rušit signál']].map(([type, label]) => {
+    $('sablist').replaceChildren(...[['lights', 'Vypnout světla'], ['flood', d.mapKey ? 'Pustit vodu' : 'Zaplavit tunel'], ['noise', 'Rušit signál']].map(([type, label]) => {
       const b = el('button', 'btn big', label);
       b.type = 'button';
       b.onclick = () => { $('sabmenu').hidden = true; act1('sab', { type }); };
@@ -1242,16 +1279,16 @@
     if (sig === taskSig) return;
     taskSig = sig;
     const hunters = list(S.game.hunters, 4).filter((id) => typeof id === 'string').map(nameOf).join(', ');
+    const key = touch() ? '' : ' (M)';
     const tasks = () => list(y.tasks, 10).map((id) => d.STATIONS.find((s) => s.id === id)).filter(Boolean)
       .map((s) => [s.name, d.byId[s.area].name + (s.level ? ' · nahoře' : ' · dole'), y.done.includes(s.id)]);
-    const rows = mode === 2 ? [['Seber jiskrový nástroj', 'Leží po stanici, ukazuje je mapa (M)'], ['Zhasnutí: ' + (num(y.kills) ? y.kills : 0), 'Vyhraje poslední svítící robot']]
+    const rows = mode === 2 ? [['Seber jiskrový nástroj', 'Leží po stanici, ukazuje je mapa' + key], ['Zhasnutí: ' + (num(y.kills) ? y.kills : 0), 'Vyhraje poslední svítící, po čase nejvíc zhasnutí']]
       : mode === 1 && team === 'sab' ? [['Zhasni všechny schovávače', 'Než vyprší čas nebo opraví stanici'], ...list(y.mates, 3).map((id) => ['Parťák: ' + nameOf(id), ''])]
       : mode === 1 ? [['Lovec: ' + hunters, 'Utíkej a plň úkoly'], ...(jam ? [] : tasks())]
       : team === 'sab' ? [['Zůstaň nenápadný', 'U pultů předstírej práci'], ...list(y.mates, 3).map((id) => ['Parťák: ' + nameOf(id), ''])]
       : team === 'solo' ? [['Perly: ' + y.pearls + ' z ' + S.settings.pearls, y.pearl ? 'Další najdeš na mapě' : 'Další se brzy objeví']]
-        : jam ? [['▒▒▒▒ rušeno ▒▒▒▒', 'Oprav signál v místnosti Sonar']]
-          : list(y.tasks, 10).map((id) => d.STATIONS.find((s) => s.id === id)).filter(Boolean)
-            .map((s) => [s.name, d.byId[s.area].name + (s.level ? ' · nahoře' : ' · dole'), y.done.includes(s.id)]);
+        : jam ? [['▒▒▒▒ rušeno ▒▒▒▒', 'Oprav signál v místnosti ' + H9.fixRoom('noise')]]
+          : tasks();
     $('tasks').querySelector('ul').replaceChildren(...rows.map(([text, sub, done]) => {
       const li = el('li', done ? 'done' : '', text);
       li.append(el('small', '', sub));
@@ -1260,6 +1297,7 @@
   }
   // Nápověda dole uprostřed: klávesa, ikona a text. Přestaví se jen při změně.
   function setPrompt(key, icon, text, kind) {
+    if (touch()) key = '';
     const p = $('prompt'), sig = [key, icon, text, kind].join('|');
     if (p.dataset.sig === sig) return;
     p.dataset.sig = sig;
@@ -1271,8 +1309,8 @@
     if (!S || !F) return;
     const open = !busy() && !riding(), u = open ? useTarget() : null;
     aimed = inGame() ? scanTarget() : null;
-    if (inVentNow()) setPrompt('C', 'hatch', 'Jsi v průlezu: vyber cíl klávesou 1–' + ventOptions().length + ', nebo vylez');
-    else if (pod && !scan && !aimed) setPrompt('E', 'bubble', 'Plav ke zvířatům a fot je. Vystoupit');
+    if (inVentNow()) setPrompt('C', 'hatch', touch() ? 'Jsi v průlezu: vyber cíl, nebo vylez' : 'Jsi v průlezu: vyber cíl klávesou 1–' + ventOptions().length + ', nebo vylez');
+    else if (pod && !scan && !aimed) setPrompt('E', 'bubble', 'Plav ke zvířatům a fot je. ' + (touch() ? 'Vystoupíš tlačítkem Použít' : 'Vystoupit'));
     else if (u && !pod) setPrompt(u.off ? '' : 'E', u.off ? 'lock' : 'hand', u.text, u.off ? 'off' : '');
     else if (open && inGame() && !gmode() && bodyNear()) setPrompt('R', 'megaphone', 'Nahlásit zhaslého robota', 'bad');
     else if (scan) setPrompt('', scan.v.def.rare ? 'photo' : 'scan', (scan.v.def.rare ? 'Fotím: ' : 'Skenuji: ') + scan.v.def.name + ' – drž ho v hledáčku', scan.v.def.rare ? 'gold' : '');
@@ -1305,7 +1343,7 @@
         $('alert').replaceChildren(H9.icon(gmode() === 2 ? 'bolt' : 'clock'), el('span', '', timer));
       }
     } else if (sab) {
-      const text = H9.SABOTAGE[sab] + (sab === 'flood' ? ' · ' + Number(F.sb[1]) + ' s' : '') + (F.sb[2] ? ' · dron letí' : '');
+      const text = H9.sabotageText(sab) + (sab === 'flood' ? ' · ' + Number(F.sb[1]) + ' s' : '') + (F.sb[2] ? ' · dron letí' : '');
       if ($('alert').dataset.text !== text) {
         $('alert').dataset.text = text;
         $('alert').replaceChildren(H9.icon({ lights: 'bulb', flood: 'water', noise: 'noise' }[sab] || 'warn'), el('span', '', text));
@@ -1317,7 +1355,9 @@
       b.classList.toggle('hot', on && ['use', 'report', 'kill', 'hatch', 'ability', 'scan'].includes(b.dataset.act));
       const label = b.dataset.act === 'hatch' && inVentNow() ? 'Vylézt' : b.dataset.act === 'ability' ? role().ability
         : b.dataset.act === 'kill' && gmode() === 2 ? (weapon() ? weapon().name + ' ' + F.wp[1] + '×' : 'Bez nástroje') : a[1];
-      b.lastChild.textContent = wait > 0 && !inVentNow() ? Math.ceil(wait) + ' s' : label + ' [' + a[2] + ']';
+      const waits = wait > 0 && !inVentNow(), text = label + (waits ? ' · ' + Math.ceil(wait) + '\u00a0s' : touch() ? '' : ' [' + a[2] + ']');
+      b.classList.toggle('wait', waits);
+      if (b.lastChild.textContent !== text) b.lastChild.textContent = text;
     }
     drawVent();
     drawPod();
@@ -1584,8 +1624,12 @@
     addEventListener('keydown', (e) => {
       if (!S) return;
       if (e.code === 'Escape') {
-        if (typing()) document.activeElement.blur();
+        // Nejdřív se zavře to, co je navrchu. Menu kola se otevře, až když nic otevřené není.
+        const wasTyping = typing(), open = mg.isOpen || DIALOGS.some((id) => !$(id).hidden);
+        if (wasTyping) document.activeElement.blur();
+        if (!$('zapped').hidden) { hideZapped(); return; }
         closeDialogs();
+        if (!open && !wasTyping) openPause();
         return;
       }
       if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1680,6 +1724,14 @@
     click('b-wardrobe', openWardrobe);
     click('b-settings', openSettings);
     click('b-go', go);
+    click('b-menu', openPause);
+    click('role', () => { if (inGame() && !busy()) showRole(); });
+    click('p-back', closeDialogs);
+    click('p-role', () => { closeDialogs(); showRole(); });
+    $('p-sound').addEventListener('click', () => { snd.toggle(); paintSound(); });
+    click('p-leave', () => askLeave(true));
+    click('p-stay', () => { askLeave(false); $('p-back').focus(); });
+    click('p-go', () => leave());
     click('b-leave', () => leave());
     click('quit', () => leave());
     click('copy', copyInvite);

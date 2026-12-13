@@ -47,14 +47,14 @@
     // Mód Jiskrová bitva (mode 2)
     fighter: {
       name: 'Bojovník', team: 'solo', color: 0xffc94d, icon: 'sparkle', mode: 2,
-      desc: 'Každý sám za sebe. Na začátku nemáš nic, sbírej jiskrové nástroje po stanici a zhasínej ostatní. Vyhraje poslední svítící robot.',
+      desc: 'Každý sám za sebe. Na začátku nemáš nic, sbírej jiskrové nástroje po stanici a zhasínej ostatní. Vyhraje poslední svítící robot, po vypršení času ten s nejvíc zhasnutími.',
     },
   };
   // Herní módy: 0 = Klasika (sabotéři a porady), 1 = Na schovávanou, 2 = Jiskrová bitva
   const MODES = [
     { name: 'Klasika', desc: 'Sabotéři jsou tajní. Plň úkoly, hlásej zhaslé roboty a hlasujte na poradách.' },
     { name: 'Na schovávanou', desc: 'Všichni vědí, kdo je Lovec. Žádné porady ani hlasování. Vydržte do konce času nebo dodělejte úkoly.' },
-    { name: 'Jiskrová bitva', desc: 'Všichni proti všem. Nikdo nemá nástroj, sbírejte je po stanici. Vyhraje poslední svítící robot.' },
+    { name: 'Jiskrová bitva', desc: 'Všichni proti všem. Nikdo nemá nástroj, sbírejte je po stanici. Vyhraje poslední svítící robot. Když vyprší čas, vyhraje ten, kdo zhasl nejvíc robotů, a při shodě je remíza.' },
   ];
   // Nástroje v Jiskrové bitvě: dosah (m), čekání (s), počet použití, plošný = zasáhne všechny v dosahu
   const WEAPONS = {

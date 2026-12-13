@@ -2,7 +2,7 @@
 'use strict';
 const d = require('../js/data.js');
 const cfg = require('../js/config.js');
-const { Sim } = require('../js/sim.js');
+const { Sim, SABOTAGE, sabotageText } = require('../js/sim.js');
 const { Room } = require('../js/room.js');
 d.buildNav();
 
@@ -530,6 +530,17 @@ test('ukázková mapa projde kontrolou a kontrola nezmění načtenou stanici', 
   eq(d.checkMap(d.sampleMap()), []);
   eq([d.mapKey, d.STATIONS.length, d.edges.length], before);
   ok(d.findPath(d.SPAWNS[0], d.STATIONS[9]), 'výchozí navigace po kontrole nefunguje');
+});
+test('text sabotáže jmenuje místnost z právě načtené mapy', () => {
+  for (const type of Object.keys(SABOTAGE)) ok(sabotageText(type).endsWith('Oprava: ' + d.byId[d.FIXES[type].area].name), type);
+  ok(sabotageText('flood').startsWith('Tunel'));
+  const def = d.sampleMap();
+  def.rooms.forEach((r, i) => { r.n = 'Místo ' + i; });
+  onMap(def, () => {
+    for (const type of Object.keys(SABOTAGE)) ok(/Oprava: Místo \d+$/.test(sabotageText(type)), type + ': ' + sabotageText(type));
+    ok(sabotageText('flood').startsWith('Voda'), 'vlastní mapa nemusí mít tunel');
+  });
+  ok(!sabotageText('lights').includes('Místo'), 'po návratu zůstal název z vlastní mapy');
 });
 test('cleanMap odmítne nesmysly a všechno omezí', () => {
   for (const junk of [null, 1, 'x', [], {}, { v: 2 }, { ...d.sampleMap(), g: ['..', '..'] }, { ...d.sampleMap(), rooms: [] },

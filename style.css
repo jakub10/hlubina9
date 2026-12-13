@@ -669,3 +669,52 @@ input:focus, select:focus { outline: none; border-color: var(--cyan); box-shadow
 #authform .hint { margin: 0; font-size: 14px; line-height: 1.45; }
 #authform .hint.small { font-size: 12px; opacity: .8; }
 .coin.kamo img { width: 16px; height: 16px; border-radius: 4px; object-fit: cover; }
+
+/* Menu v kole a klikací role vlevo nahoře */
+#who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#b-menu, #role { pointer-events: auto; cursor: pointer; font-family: inherit; font-size: inherit; min-height: 38px; }
+#b-menu { display: grid; place-items: center; flex: none; width: 38px; padding: 0; border-radius: 50%; color: var(--ink); background: rgba(3, 24, 38, .62); border: 1px solid rgba(126, 220, 255, .3); }
+#b-menu .ic { width: 20px; height: 20px; }
+#b-menu:hover, #role:hover { border-color: var(--cyan); }
+#p-main:not([hidden]), #p-sure:not([hidden]) { display: grid; gap: 10px; }
+#strangers { z-index: 12; }
+#strangers .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+/* Úkoly: nadpis stojí, posouvá se jen seznam. --nahore = kde panel začíná, --dole = místo pro joystick nebo tlačítka pod ním */
+#tasks { --nahore: 62px; --dole: 24px; top: var(--nahore); }
+#tasks ul { max-height: max(60px, calc(100vh - 52px - var(--nahore) - var(--dole))); max-height: max(60px, calc(100dvh - 52px - var(--nahore) - var(--dole)));
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; }
+/* Tlačítka akcí: čekající i nedostupná musí jít přečíst */
+#actions button:disabled { opacity: .62; }
+#actions button.wait { opacity: .85; color: var(--gold); }
+#actions button span { line-height: 1.15; }
+@media (pointer: coarse) {
+  .pc, #ventlist kbd, #emotes small { display: none; }
+  #b-menu { width: 48px; }
+  #b-menu, #role { min-height: 48px; }
+  #tasks { --nahore: calc(70px + env(safe-area-inset-top)); --dole: calc(172px + env(safe-area-inset-bottom)); }
+  #tasks summary { min-height: 28px; }
+  #actions button { font-size: 11px; }
+}
+/* Mobil na šířku: postup zůstane nahoře uprostřed, poplach je vedle seznamu úkolů */
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 1000px) {
+  #top { grid-template-columns: auto minmax(60px, 340px) auto; justify-content: space-between; }
+  #progress { grid-column: auto; grid-row: auto; }
+  #alert { top: 66px; left: 265px; right: 10px; transform: none; width: fit-content; max-width: none; margin: 0 auto; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-width: 700px) { #alert { left: 200px; } }
+/* Mobil na výšku: tlačítka akcí (až tři řady) jsou přes celou šířku, seznam končí nad nimi a při poplachu začíná pod ním */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 700px) {
+  #actions { bottom: 166px; }
+  #tasks { --nahore: calc(102px + env(safe-area-inset-top)); --dole: 370px; }
+  #alert { top: 100px; width: calc(100vw - 20px); justify-content: center; }
+  #hud:has(#alert:not([hidden])) #tasks { --nahore: calc(176px + env(safe-area-inset-top)); }
+  #fixguide { top: 182px; left: 74%; }
+}/* Nízká obrazovka: menu v kole se má vejít celé, bez posouvání */
+@media (max-height: 560px) {
+  #pause { padding: 6px; }
+  #pause > .card { --w: min(440px, 100%); min-height: 0; padding-top: calc(var(--w) * .27); }
+  #pause .card p { margin-bottom: 8px; }
+  #p-main:not([hidden]), #p-sure:not([hidden]) { grid-template-columns: 1fr 1fr; }
+  #pause .btn { padding: 10px 6px; font-size: 14px; }
+}

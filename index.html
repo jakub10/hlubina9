@@ -79,7 +79,7 @@
   <!-- Kolo -->
   <div id="hud" hidden>
     <div id="top">
-      <div id="role"></div>
+      <div id="who"><button type="button" id="b-menu" aria-label="Menu"><i data-ic="gear"></i></button><button type="button" id="role" title="Ukázat popis role"></button></div>
       <div id="progress" aria-label="Postup oprav"><i></i><span>Opravy stanice</span></div>
       <div id="room"></div>
     </div>
@@ -93,8 +93,8 @@
     <div id="prompt"></div>
     <div id="energy"><i></i></div>
     <div id="stick" aria-hidden="true"><i></i></div>
-    <div id="ventui" class="panel" hidden><div id="venthere"></div><p>Vyber průlez, kam přelézt, nebo vylez klávesou C.</p><div id="ventlist"></div></div>
-    <div id="podui" hidden><span>Kyslík</span><div class="bar"><i></i></div><b></b><small>Vystoupit: E</small></div>
+    <div id="ventui" class="panel" hidden><div id="venthere"></div><p>Vyber průlez, kam přelézt, nebo vylez<span class="pc"> klávesou C</span>.</p><div id="ventlist"></div></div>
+    <div id="podui" hidden><span>Kyslík</span><div class="bar"><i></i></div><b></b><small class="pc">Vystoupit: E</small></div>
     <div id="lookpad" aria-hidden="true"><span><i data-ic="turn"></i></span></div>
     <svg id="scanbar" viewBox="0 0 40 40" aria-hidden="true" hidden><circle class="bg" cx="20" cy="20" r="17"/><circle class="fg" cx="20" cy="20" r="17"/></svg>
   </div>
@@ -122,11 +122,11 @@
   </section>
   <section id="task" class="screen soft" role="dialog" aria-labelledby="task-title" hidden>
     <div class="card"><h2 id="task-title"></h2><p id="task-help"></p><div id="task-body"></div>
-      <button type="button" class="btn" data-close="task">Zavřít (Esc)</button></div>
+      <button type="button" class="btn" data-close="task">Zavřít<span class="pc"> (Esc)</span></button></div>
   </section>
   <section id="map" class="screen soft" role="dialog" aria-label="Mapa stanice" hidden>
     <div class="card wide"><h2>Mapa stanice</h2><canvas id="mapcanvas" width="1240" height="470"></canvas>
-      <button type="button" class="btn" data-close="map">Zavřít (M)</button></div>
+      <button type="button" class="btn" data-close="map">Zavřít<span class="pc"> (M)</span></button></div>
   </section>
   <section id="meeting" class="screen" role="dialog" aria-labelledby="meet-title" hidden>
     <div class="card wide"><header><h2 id="meet-title"></h2><b id="meet-time"></b></header>
@@ -135,6 +135,19 @@
         <div id="meetchat"><div class="log" aria-live="polite"></div>
           <form class="chat"><input maxlength="100" placeholder="Napiš zprávu" aria-label="Zpráva" autocomplete="off"><button class="btn">Poslat</button></form></div></div>
       <button type="button" class="btn" id="skip">Nehlasovat pro nikoho</button></div>
+  </section>
+  <section id="pause" class="screen soft" role="dialog" aria-labelledby="p-title" hidden>
+    <div class="card"><h2 id="p-title">Menu</h2><p id="p-text" role="status"></p>
+      <div id="p-main">
+        <button type="button" class="btn primary" id="p-back">Pokračovat</button>
+        <button type="button" class="btn" id="p-role"><i data-ic="user"></i>Moje role</button>
+        <button type="button" class="btn" id="p-sound"></button>
+        <button type="button" class="btn danger" id="p-leave"><i data-ic="door"></i>Odejít ze hry</button>
+      </div>
+      <div id="p-sure" hidden>
+        <button type="button" class="btn primary" id="p-stay">Zůstat ve hře</button>
+        <button type="button" class="btn danger" id="p-go">Opravdu odejít</button>
+      </div></div>
   </section>
   <section id="end" class="screen" role="dialog" aria-labelledby="end-title" hidden>
     <div class="card"><h2 id="end-title"></h2><p id="end-text"></p><ul id="end-roles"></ul><p id="end-saved" role="status"></p>
@@ -268,6 +281,12 @@ game.time() · game.random() · game.pick(seznam) · game.stations</pre></detail
         <button type="button" class="btn" id="roomrefresh"><i data-ic="spin"></i>Obnovit</button>
         <button type="button" class="btn" id="roomclose">Zavřít</button>
       </div></div>
+  </section>
+  <section id="strangers" class="screen" role="alertdialog" aria-labelledby="str-title" aria-describedby="str-text" hidden>
+    <div class="card"><h2 id="str-title">Než začneš</h2>
+      <p id="str-text">Tady můžeš potkat lidi, které neznáš. Do chatu nepiš své jméno, školu ani kontakt. Chceš raději hrát s kamarády přes kód?</p>
+      <div class="row"><button type="button" class="btn primary" id="str-code">Hrát přes kód</button>
+        <button type="button" class="btn" id="str-go">Pokračovat</button></div></div>
   </section>
 
   <script src="js/data.js"></script>

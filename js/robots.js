@@ -518,6 +518,8 @@
     ability() { [330, 495, 660].forEach((f, i) => tone(f, 0.3, { type: 'triangle', vol: 0.09, to: f * 1.5, delay: i * 0.07 })); },
     alarm() { tone(440, 0.35, { type: 'square', vol: 0.045, to: 620 }); tone(620, 0.35, { type: 'square', vol: 0.045, to: 440, delay: 0.4 }); },
     win() { [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.5, { vol: 0.12, delay: i * 0.13 })); },
+    draw() { [392, 440, 392].forEach((f, i) => tone(f, 0.4, { type: 'triangle', vol: 0.12, delay: i * 0.18 })); },
+    get muted() { return muted; },
     lose() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.55, { type: 'triangle', vol: 0.12, delay: i * 0.2 })); },
   };
 })();

@@ -82,6 +82,7 @@ Mód volí hostitel v nastavení (skupina Mód). Ke každému módu patří vlas
   může mapu zveřejnit (nejvýš 20 map), ostatní přihlášení ji hodnotí 1–5 hvězdami (jeden hlas, dá se změnit,
   vlastní mapu ne). Seznam (Nejlepší, Nové, Moje) a hraní funguje i bez účtu. Autor svou mapu smaže. Mapu vybírá
   hostitel v menu nebo v přípravně, hosté ji dostanou od něj. Kola na vlastní mapě se neukládají do statistik ani odměn.
+- **Upozornění na cizí lidi:** před prvním vstupem do veřejných her a před prvním zveřejněním místnosti hra nabídne i hraní přes kód.
 - **Veřejné hry (menu):** seznam místností, které hostitel v nastavení přepnul na Veřejná (Místnost → Kdo se může
   připojit, výchozí je Soukromá). Každá místnost je jeden řádek: mapa, přezdívka zakladatele, hráčů z kolika,
   počet sabotérů (lovců) a tlačítko Připojit (Plno / Hraje se). Seznam vidí i hráč bez účtu, veřejnou hru založí
@@ -164,7 +165,9 @@ Rozsahy a výchozí hodnoty jsou jen v `js/config.js`.
 - **Pozorovací moduly:** v Doku ponorky a v Tlakové komoře. Hráč vypluje ven a 25 s (kyslík) může
   fotit zvířata bez okna. Robot mezitím stojí u modulu a může být zhasnut. Pak 30 s doplňování.
 - **Tvary místností:** zkosené rohy, výklenky a tvar L.
-- **Mobil:** akční tlačítka jsou výš, dole vpravo je plocha na otáčení pohledu.
+- **Menu v kole:** pokračovat, moje role, zvuk, odejít (s otázkou, hostitel vidí, že hra skončí všem). Hra mezitím běží dál.
+  Klepnutím na název role se její popis ukáže znovu.
+- **Mobil:** klávesy se neukazují, dlouhý seznam úkolů se posouvá a nezakrývá joystick. Akční tlačítka jsou výš, dole vpravo je plocha na otáčení pohledu.
 
 ## 10. Bezpečnost a soukromí
 

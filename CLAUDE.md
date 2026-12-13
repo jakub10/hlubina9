@@ -237,6 +237,12 @@ node tests/run.js
     Po změně zkontroluj všechny ozdoby, ducha i zhaslého robota.
   - Stejnou stanici používá i studio seriálu (`serial/studio.html`). Nový skript pro `world.js` přidej i tam.
   - Při výpadku proudu nesmí být větší tma než dřív, jinak má sabotér výhodu.
+- **Texty a názvy místností:** název místnosti nikdy nepiš do textu napevno, na vlastní mapě je jiný. Poplach skládá `sabotageText(typ)`,
+  místnost opravy vrací `fixRoom(typ)` (oboje `sim.js`).
+- **Dotyk:** klávesy se na dotykové obrazovce neukazují: v `game.js` podle `touch()`, v `index.html` třídou `pc`.
+  Seznam úkolů má místo určené proměnnými `--nahore` a `--dole` (konec `style.css`), posouvá se jen `ul`. Po změně HUD zkus 844 × 390 i 390 × 844.
+- **Menu v kole:** `openPause` v `game.js` (tlačítko vlevo nahoře nebo Esc, když není nic otevřené). Hra při něm běží dál.
+- **Cizí lidé:** před prvním otevřením Veřejných her a před prvním zveřejněním místnosti se ptá `H9.rooms.consent` (`rooms.js`).
 - **Uvolňuj paměť:** co vznikne během hry, musí mít `dispose()`. Díly v `sharedParts()`
   jsou společné, ty neuvolňuj.
 - **PeerJS a supabase-js:** při změně verze změň URL i SRI a vytvoř znovu `vercel.json`. Spojení musí zůstat `serialization: 'json'`

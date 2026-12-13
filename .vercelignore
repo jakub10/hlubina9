@@ -7,3 +7,4 @@ supabase
 .vercel
 .claude
 serial
+*.pdf
