@@ -1,0 +1,670 @@
+{
+ "title": "Hlubina 9 – Díl 3: Blikající lucerna",
+ "w": 1280,
+ "h": 720,
+ "fps": 24,
+ "cast": {
+  "iskra": {
+   "name": "Kapitánka Iskra",
+   "look": {
+    "name": "Iskra",
+    "color": 3,
+    "glow": 2,
+    "trim": 0,
+    "pattern": 0,
+    "hat": 8,
+    "mark": 0
+   },
+   "voice": {
+    "speko": "cartesia",
+    "id": "b66b3a19-31b3-401f-8b08-40d46a61e4f1",
+    "jmeno": "Milena"
+   }
+  },
+  "sroubek": {
+   "name": "Šroubek",
+   "look": {
+    "name": "Šroubek",
+    "color": 6,
+    "glow": 0,
+    "trim": 1,
+    "pattern": 2,
+    "hat": 1,
+    "mark": 1
+   },
+   "voice": {
+    "speko": "cartesia",
+    "id": "82db1f84-5b96-4364-b04a-4c7ff80e2f8a",
+    "jmeno": "Jan",
+    "pitch": 2
+   }
+  },
+  "ploutev": {
+   "name": "Ploutev",
+   "look": {
+    "name": "Ploutev",
+    "color": 0,
+    "glow": 6,
+    "trim": 1,
+    "pattern": 3,
+    "hat": 4,
+    "mark": 10
+   },
+   "voice": {
+    "speko": "cartesia",
+    "id": "0b6d3ccb-f421-4e49-80f7-4bfa39f6eb8e",
+    "jmeno": "Marek"
+   }
+  },
+  "koral": {
+   "name": "Korál",
+   "robot": false,
+   "voice": {
+    "speko": "cartesia",
+    "id": "bdc4a3ce-2e22-4398-8cd6-76b7160d2298",
+    "jmeno": "Jana"
+   }
+  },
+  "tlumic": {
+   "name": "Tlumič",
+   "look": {
+    "name": "Tlumič",
+    "color": 8,
+    "glow": 5,
+    "trim": 3,
+    "pattern": 1,
+    "hat": 7,
+    "mark": 6
+   },
+   "voice": {
+    "speko": "soniox",
+    "id": "Adrian",
+    "jmeno": "Adrian",
+    "pitch": -2
+   }
+  },
+  "vypravec": {
+   "name": "Vypravěč",
+   "robot": false,
+   "voice": {
+    "speko": "soniox",
+    "id": "Daniel",
+    "jmeno": "Daniel",
+    "fx": "vypravec"
+   }
+  }
+ },
+ "start": {
+  "iskra": [
+   3.2,
+   9.4,
+   1,
+   [
+    0,
+    9
+   ]
+  ],
+  "sroubek": [
+   1.6,
+   8.0,
+   1,
+   [
+    0,
+    9
+   ]
+  ],
+  "tlumic": [
+   -1.2,
+   9.0,
+   1,
+   [
+    0,
+    9
+   ]
+  ],
+  "ploutev": [
+   -1,
+   9,
+   0,
+   -1.5708,
+   "off"
+  ]
+ },
+ "beats": [
+  {
+   "cam": {
+    "pos": [
+     0,
+     16,
+     52
+    ],
+    "look": [
+     0,
+     4,
+     0
+    ],
+    "fov": 50,
+    "cut": true
+   }
+  },
+  {
+   "cam": {
+    "pos": [
+     6,
+     12,
+     35
+    ],
+    "look": [
+     0,
+     5,
+     0
+    ],
+    "fov": 50,
+    "slow": 0.25
+   }
+  },
+  {
+   "music": "zahada"
+  },
+  {
+   "fade": "in",
+   "dur": 1.5
+  },
+  {
+   "wait": 0.5
+  },
+  {
+   "say": "vypravec",
+   "text": "Minule na Hlubině devět: Korál odplula ponorkou na hladinu."
+  },
+  {
+   "say": "vypravec",
+   "text": "Ale Tlumičova lucerna podivně zablikala."
+  },
+  {
+   "sfx": "uder"
+  },
+  {
+   "card": "HLUBINA 9",
+   "small": "Díl 3 · Blikající lucerna",
+   "dur": 3.0,
+   "size": 92
+  },
+  {
+   "place": "Můstek"
+  },
+  {
+   "music": "klid"
+  },
+  {
+   "cam": {
+    "pos": [
+     5.2,
+     9.4,
+     13.6
+    ],
+    "look": [
+     "iskra",
+     "sroubek",
+     "tlumic"
+    ],
+    "fov": 52,
+    "cut": true
+   }
+  },
+  {
+   "wait": 0.6
+  },
+  {
+   "say": "iskra",
+   "text": "Dnes opravíme Ploutvovu lucernu. Šroubku, vezmi nářadí."
+  },
+  {
+   "say": "sroubek",
+   "text": "Mám ho! Jdeme do tunelu."
+  },
+  {
+   "walk": "sroubek",
+   "to": [
+    0.4,
+    10.2,
+    0
+   ],
+   "speed": 3.0
+  },
+  {
+   "walk": "iskra",
+   "to": [
+    1.0,
+    8.0,
+    0
+   ],
+   "speed": 3.0,
+   "delay": 0.3
+  },
+  {
+   "walk": "tlumic",
+   "to": [
+    -3.4,
+    9.6,
+    0
+   ],
+   "speed": 3.0,
+   "delay": 0.6
+  },
+  {
+   "wait": 1.2
+  },
+  {
+   "cam": {
+    "follow": "sroubek",
+    "look": [
+     "iskra",
+     "tlumic"
+    ]
+   }
+  },
+  {
+   "say": "tlumic",
+   "text": "Půjdu s vámi. Ploutev je můj kamarád.",
+   "cam": "none"
+  },
+  {
+   "say": "sroubek",
+   "text": "Tlumiči, proč ti včera blikala lucerna?",
+   "cam": "none"
+  },
+  {
+   "say": "tlumic",
+   "text": "To nevím. Bliká sama od sebe.",
+   "cam": "none"
+  },
+  {
+   "wait": 0.3
+  },
+  {
+   "fade": "out",
+   "dur": 1.2
+  },
+  {
+   "jump": "sroubek",
+   "to": [
+    0.4,
+    10.2,
+    0
+   ],
+   "look": [
+    -1,
+    9
+   ]
+  },
+  {
+   "jump": "iskra",
+   "to": [
+    1.0,
+    8.0,
+    0
+   ],
+   "look": [
+    -1,
+    9
+   ]
+  },
+  {
+   "jump": "tlumic",
+   "to": [
+    -3.4,
+    9.6,
+    0
+   ],
+   "look": [
+    -1,
+    9
+   ]
+  },
+  {
+   "cam": {
+    "pos": [
+     6.4,
+     2.4,
+     9.4
+    ],
+    "look": [
+     "sroubek",
+     "iskra",
+     "ploutev"
+    ],
+    "fov": 50,
+    "cut": true
+   }
+  },
+  {
+   "place": "Skleněný tunel"
+  },
+  {
+   "wait": 0.4
+  },
+  {
+   "fade": "in",
+   "dur": 0.8
+  },
+  {
+   "say": "sroubek",
+   "text": "Jedna jiskra, druhá jiskra… a hotovo!"
+  },
+  {
+   "sfx": "zapnuti"
+  },
+  {
+   "on": "ploutev"
+  },
+  {
+   "wait": 0.8
+  },
+  {
+   "face": "ploutev",
+   "to": "iskra"
+  },
+  {
+   "music": "zahada"
+  },
+  {
+   "say": "ploutev",
+   "text": "Uff. Co se stalo? Proč je tu takové ticho?"
+  },
+  {
+   "say": "iskra",
+   "text": "Vítej zpátky, Ploutvi. Zhasla tě Korál, ale už je pryč."
+  },
+  {
+   "say": "ploutev",
+   "text": "Korál? Já si pamatuju fialové blikání. Tady v tunelu."
+  },
+  {
+   "sfx": "napeti"
+  },
+  {
+   "face": "iskra",
+   "to": "tlumic"
+  },
+  {
+   "face": "sroubek",
+   "to": "tlumic"
+  },
+  {
+   "face": "ploutev",
+   "to": "tlumic"
+  },
+  {
+   "emote": "tlumic",
+   "e": 3,
+   "dur": 1.4
+  },
+  {
+   "sfx": "duch"
+  },
+  {
+   "cam": {
+    "look": [
+     "tlumic"
+    ],
+    "dolly": 0.15
+   }
+  },
+  {
+   "wait": 1.2
+  },
+  {
+   "say": "sroubek",
+   "text": "Fialové? Jako tvoje lucerna, Tlumiči!"
+  },
+  {
+   "say": "tlumic",
+   "text": "Já za to nemůžu! Podívejte se sami."
+  },
+  {
+   "walk": "sroubek",
+   "to": [
+    -2.4,
+    10.5,
+    0
+   ],
+   "speed": 1.4
+  },
+  {
+   "until": "sroubek"
+  },
+  {
+   "face": "sroubek",
+   "to": "tlumic"
+  },
+  {
+   "say": "sroubek",
+   "text": "Počkej… na tvé lucerně je přilepená malá krabička!"
+  },
+  {
+   "cam": {
+    "look": [
+     "iskra",
+     "sroubek",
+     "tlumic",
+     "ploutev"
+    ],
+    "dolly": 0
+   }
+  },
+  {
+   "say": "iskra",
+   "text": "To tam dala Korál. Proto jsi blikal ty."
+  },
+  {
+   "say": "ploutev",
+   "text": "A k čemu ta krabička je?"
+  },
+  {
+   "say": "iskra",
+   "text": "To zjistíme na můstku. Jdeme!"
+  },
+  {
+   "walk": "iskra",
+   "to": [
+    2.6,
+    9.8,
+    1
+   ],
+   "speed": 3.0
+  },
+  {
+   "walk": "sroubek",
+   "to": [
+    1.0,
+    7.8,
+    1
+   ],
+   "speed": 3.0,
+   "delay": 0.3
+  },
+  {
+   "walk": "tlumic",
+   "to": [
+    -1.2,
+    7.8,
+    1
+   ],
+   "speed": 3.0,
+   "delay": 0.5
+  },
+  {
+   "walk": "ploutev",
+   "to": [
+    -2.8,
+    9.8,
+    1
+   ],
+   "speed": 3.0,
+   "delay": 0.8
+  },
+  {
+   "wait": 0.6
+  },
+  {
+   "cam": {
+    "follow": "ploutev",
+    "look": [
+     "iskra",
+     "sroubek"
+    ]
+   }
+  },
+  {
+   "say": "ploutev",
+   "text": "Je dobré zase chodit. Všechno mě brní.",
+   "cam": "none"
+  },
+  {
+   "wait": 0.2
+  },
+  {
+   "fade": "out",
+   "dur": 1.2
+  },
+  {
+   "jump": "iskra",
+   "to": [
+    2.6,
+    9.8,
+    1
+   ],
+   "look": [
+    0,
+    9
+   ]
+  },
+  {
+   "jump": "sroubek",
+   "to": [
+    1.0,
+    7.8,
+    1
+   ],
+   "look": [
+    0,
+    9
+   ]
+  },
+  {
+   "jump": "tlumic",
+   "to": [
+    -1.2,
+    7.8,
+    1
+   ],
+   "look": [
+    0,
+    9
+   ]
+  },
+  {
+   "jump": "ploutev",
+   "to": [
+    -2.8,
+    9.8,
+    1
+   ],
+   "look": [
+    0,
+    9
+   ]
+  },
+  {
+   "cam": {
+    "pos": [
+     5.2,
+     9.4,
+     13.6
+    ],
+    "look": [
+     "iskra",
+     "sroubek",
+     "tlumic",
+     "ploutev"
+    ],
+    "fov": 52,
+    "cut": true
+   }
+  },
+  {
+   "place": "Můstek"
+  },
+  {
+   "music": "napeti"
+  },
+  {
+   "fade": "in",
+   "dur": 0.8
+  },
+  {
+   "say": "sroubek",
+   "text": "Už to vím. Je to vysílačka. Posílá signál nahoru, na hladinu."
+  },
+  {
+   "say": "tlumic",
+   "text": "Takže mě Korál celou dobu používala jako anténu?"
+  },
+  {
+   "sfx": "hlas"
+  },
+  {
+   "wait": 0.3
+  },
+  {
+   "sfx": "hlas"
+  },
+  {
+   "wait": 0.6
+  },
+  {
+   "emote": "tlumic",
+   "e": 3,
+   "dur": 1.6
+  },
+  {
+   "say": "koral",
+   "text": "Hlubino devět… slyšíte mě? Vracím se pro své řasy.",
+   "radio": true
+  },
+  {
+   "sfx": "uder"
+  },
+  {
+   "cam": {
+    "look": [
+     "iskra"
+    ],
+    "dolly": 0.3
+   }
+  },
+  {
+   "say": "iskra",
+   "text": "Všichni na svá místa. Korál se vrací!"
+  },
+  {
+   "wait": 0.8
+  },
+  {
+   "fade": "out",
+   "dur": 1.4
+  },
+  {
+   "say": "vypravec",
+   "text": "Ubrání roboti svou stanici? To uvidíte příště.",
+   "cam": "none"
+  },
+  {
+   "card": "POKRAČOVÁNÍ PŘÍŠTĚ",
+   "small": "Hlubina 9 · Díl 4",
+   "dur": 3.4,
+   "size": 76
+  }
+ ]
+}

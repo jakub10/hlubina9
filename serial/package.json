@@ -1,0 +1,12 @@
+{
+  "name": "hlubina9-serial",
+  "private": true,
+  "description": "Nástroj na výrobu dílů seriálu Hlubina 9",
+  "scripts": {
+    "hlasy": "python nastroje/hlasy.py",
+    "natoc": "node nastroje/natoc.js"
+  },
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

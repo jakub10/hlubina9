@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <title>Hlubina 9 – Studio seriálu</title>
+  <!-- Stejná verze Three.js jako ve hře -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <style>
+    html, body { margin: 0; background: #010a12; color: #cfefff; font-family: system-ui, sans-serif; }
+    #wrap { display: flex; gap: 16px; padding: 12px; align-items: flex-start; }
+    #out { width: calc(100vw - 400px); aspect-ratio: 16 / 9; background: #000; }
+    #panel { max-width: 340px; line-height: 1.5; }
+    button { font-size: 16px; padding: 8px 14px; margin: 4px 0; }
+    #gl { position: absolute; left: -99999px; }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="out" width="1280" height="720"></canvas>
+    <div id="panel">
+      <h2>Studio Hlubiny 9</h2>
+      <p>Náhled dílu: <b id="title">načítám…</b></p>
+      <button id="play">Přehrát se zvukem</button>
+      <p id="info"></p>
+      <p>Adresa: <code>studio.html?dil=dil01</code><br>
+      Video se vyrábí příkazem <code>vyrob.bat dil01</code> (viz NAVOD.md).</p>
+    </div>
+  </div>
+  <canvas id="gl"></canvas>
+
+  <!-- Svět, mapa a roboti jsou přímo ze hry -->
+  <script>window.H9 = window.H9 || {};</script>
+  <script src="../js/data.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/catalog.js"></script>
+  <script src="../js/icons.js"></script>
+  <script src="../js/world.js"></script>
+  <script src="../js/sea.js"></script>
+  <script src="../js/robots.js"></script>
+  <script src="kamera.js"></script>
+  <script type="module">
+    const T = await import('three');
+    const load = (p) => import('three/addons/' + p);
+    const X = Object.assign({}, ...await Promise.all([
+      load('postprocessing/EffectComposer.js'), load('postprocessing/RenderPass.js'),
+      load('postprocessing/UnrealBloomPass.js'), load('postprocessing/OutputPass.js'),
+      load('environments/RoomEnvironment.js'), load('utils/BufferGeometryUtils.js'),
+    ]));
+    window.STUDIO = H9.makeStudio(T, X, document.getElementById('gl'), document.getElementById('out'));
+    window.STUDIO_READY = true;
+
+    // Náhled v prohlížeči: ?dil=dil01 načte vystup/dil01/timeline.json a zvuk.wav
+    const dil = new URLSearchParams(location.search).get('dil');
+    if (dil) {
+      const tl = await (await fetch('vystup/' + dil + '/timeline.json')).json();
+      await STUDIO.load(tl);
+      document.getElementById('title').textContent = tl.title;
+      STUDIO.frame(0.5);
+      const audio = new Audio('vystup/' + dil + '/zvuk.wav');
+      document.getElementById('play').onclick = () => {
+        STUDIO.reset();
+        audio.currentTime = 0;
+        audio.play();
+        const tick = () => {
+          if (audio.paused) return;
+          STUDIO.frame(audio.currentTime);
+          document.getElementById('info').textContent = audio.currentTime.toFixed(1) + ' s / ' + tl.duration.toFixed(1) + ' s';
+          requestAnimationFrame(tick);
+        };
+        tick();
+      };
+    } else {
+      document.getElementById('title').textContent = 'přidej do adresy ?dil=dil01';
+    }
+  </script>
+</body>
+</html>

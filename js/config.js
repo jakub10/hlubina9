@@ -1,0 +1,252 @@
+// HLUBINA 9 – role, nastavení hry a vzhled robotů + kontrola všech hodnot.
+// Bez závislostí, funguje v prohlížeči i v Node.
+(function (root) {
+  'use strict';
+
+  // team: crew = posádka, sab = sabotéři, solo = hraje sám za sebe. icon = jméno ikony z icons.js
+  const ROLES = {
+    crew: { name: 'Posádka', team: 'crew', color: 0x4fe3ff, icon: 'wrench', desc: 'Plň úkoly, sleduj ostatní a odhal sabotéry.' },
+    sonar: {
+      name: 'Sonarista', team: 'crew', color: 0x39d0ff, icon: 'radar', ability: 'Sonar',
+      desc: 'Na 8 sekund uvidíš na mapě všechny roboty v jejich barvách i zhaslé roboty. Pozor, přelud Ozvěny vypadá jako skutečný robot.',
+    },
+    mech: {
+      name: 'Mechanik', team: 'crew', color: 0xffb347, icon: 'drone', ability: 'Dron',
+      desc: 'Při sabotáži pošleš dron, který ji za 8 sekund opraví.',
+    },
+    keeper: {
+      name: 'Světlonoš', team: 'crew', color: 0xfff06a, icon: 'lighthouse', ability: 'Bóje',
+      desc: 'Položíš světelnou bóji. Kdo stojí v jejím kruhu, toho 18 sekund nejde zhasnout.',
+    },
+    bio: {
+      name: 'Biolog', team: 'crew', color: 0x8dffb0, icon: 'microbe', ability: 'Plankton',
+      desc: 'Na 9 sekund rozsvítíš barevné stopy. Podle barvy poznáš, který robot tudy nedávno šel.',
+    },
+    sab: { name: 'Sabotér', team: 'sab', color: 0xff6b5c, icon: 'bolt', desc: 'Zhasínej roboty o samotě, dělej sabotáže a nenech se chytit.' },
+    ink: {
+      name: 'Inkoustník', team: 'sab', color: 0xb58cff, icon: 'squid', ability: 'Inkoust',
+      desc: 'Sabotér, který vypustí tmavý mrak. Přes něj ostatní nevidí.',
+    },
+    echo: {
+      name: 'Ozvěna', team: 'sab', color: 0xff86c8, icon: 'twins', ability: 'Přelud',
+      desc: 'Sabotér, který vytvoří chodící přelud jiného robota.',
+    },
+    pearl: {
+      name: 'Lovec perel', team: 'solo', color: 0xf1f5ff, icon: 'shell',
+      desc: 'Hraješ sám za sebe. Posbírej všechny perly a vyhraješ. Nenech se zhasnout ani vyhlasovat.',
+    },
+    // Mód Na schovávanou (mode 1)
+    hunter: {
+      name: 'Lovec', team: 'sab', color: 0xff4a3d, icon: 'bolt', mode: 1,
+      desc: 'Všichni vědí, že jsi Lovec. Zhasni všechny dřív, než vyprší čas nebo než opraví stanici.',
+    },
+    hider: {
+      name: 'Schovávač', team: 'crew', color: 0x8dffb0, icon: 'eye', mode: 1,
+      desc: 'Lovce všichni znají. Utíkej, schovávej se a plň úkoly. Vydrž do konce času.',
+    },
+    // Mód Jiskrová bitva (mode 2)
+    fighter: {
+      name: 'Bojovník', team: 'solo', color: 0xffc94d, icon: 'sparkle', mode: 2,
+      desc: 'Každý sám za sebe. Na začátku nemáš nic, sbírej jiskrové nástroje po stanici a zhasínej ostatní. Vyhraje poslední svítící robot.',
+    },
+  };
+  // Herní módy: 0 = Klasika (sabotéři a porady), 1 = Na schovávanou, 2 = Jiskrová bitva
+  const MODES = [
+    { name: 'Klasika', desc: 'Sabotéři jsou tajní. Plň úkoly, hlásej zhaslé roboty a hlasujte na poradách.' },
+    { name: 'Na schovávanou', desc: 'Všichni vědí, kdo je Lovec. Žádné porady ani hlasování. Vydržte do konce času nebo dodělejte úkoly.' },
+    { name: 'Jiskrová bitva', desc: 'Všichni proti všem. Nikdo nemá nástroj, sbírejte je po stanici. Vyhraje poslední svítící robot.' },
+  ];
+  // Nástroje v Jiskrové bitvě: dosah (m), čekání (s), počet použití, plošný = zasáhne všechny v dosahu
+  const WEAPONS = {
+    wand: { name: 'Jiskrová hůlka', tier: 1, range: 2.2, cd: 4, uses: 4, color: 0x7fe8ff, icon: 'bolt' },
+    harpoon: { name: 'Světelná harpuna', tier: 2, range: 6, cd: 7, uses: 3, color: 0xffc94d, icon: 'anchor' },
+    pulse: { name: 'Sonický pulz', tier: 3, range: 4, cd: 9, uses: 2, area: true, color: 0xff7ad9, icon: 'radar' },
+  };
+  const roleMode = (r) => (ROLES[r] && ROLES[r].mode) || 0;
+
+  // [klíč, popis, min, max, krok, výchozí, jednotka, skupina]
+  const SETTINGS = [
+    // 0 = soukromá (jen s kódem), 1 = veřejná (v seznamu Veřejné hry). Jen online, nastavuje hostitel.
+    ['public', 'Kdo se může připojit', 0, 1, 1, 0, '', 'Místnost'],
+    ['mode', 'Herní mód', 0, 2, 1, 0, '', 'Mód'],
+    ['timeLimit', 'Časový limit (schovávaná a bitva)', 60, 600, 30, 180, ' s', 'Mód'],
+    ['maxPlayers', 'Nejvíc hráčů', 4, 10, 1, 10, '', 'Hráči'],
+    ['fillTo', 'Doplnit boty do počtu', 0, 10, 1, 7, '', 'Hráči'],
+    ['saboteurs', 'Sabotéři celkem', 1, 3, 1, 1, '', 'Role'],
+    ['nInk', 'Z toho Inkoustník', 0, 3, 1, 0, '', 'Role'],
+    ['nEcho', 'Z toho Ozvěna', 0, 3, 1, 0, '', 'Role'],
+    ['nSonar', 'Sonarista', 0, 3, 1, 1, '', 'Role'],
+    ['nMech', 'Mechanik', 0, 3, 1, 1, '', 'Role'],
+    ['nKeeper', 'Světlonoš', 0, 3, 1, 0, '', 'Role'],
+    ['nBio', 'Biolog', 0, 3, 1, 0, '', 'Role'],
+    ['nPearl', 'Lovec perel', 0, 1, 1, 0, '', 'Role'],
+    ['killCd', 'Čekání na zhasnutí', 15, 90, 1, 30, ' s', 'Čekání'],
+    ['abilityCd', 'Čekání na schopnost', 10, 90, 5, 30, ' s', 'Čekání'],
+    ['sabCd', 'Čekání na sabotáž', 15, 90, 5, 35, ' s', 'Čekání'],
+    ['hatchCd', 'Čekání na průlez', 2, 30, 1, 6, ' s', 'Čekání'],
+    ['floodTime', 'Čas na odčerpání vody', 30, 120, 5, 55, ' s', 'Čekání'],
+    ['tasks', 'Úkolů na robota', 2, 10, 1, 8, '', 'Hra'],
+    ['pearls', 'Perel k výhře', 3, 8, 1, 5, '', 'Hra'],
+    ['speed', 'Rychlost robotů', 0.75, 1.5, 0.25, 1, '×', 'Hra'],
+    ['killRange', 'Dosah zhasnutí', 1.5, 3, 0.5, 2, ' m', 'Hra'],
+    ['botSight', 'Jak daleko vidí boti', 6, 16, 1, 10, ' m', 'Hra'],
+    ['meetTime', 'Délka porady', 20, 180, 5, 60, ' s', 'Porada'],
+    ['bells', 'Zvonění na hráče', 0, 3, 1, 1, '×', 'Porada'],
+    ['reveal', 'Po hlasování ukázat tým', 0, 1, 1, 1, '', 'Porada'],
+  ].map(([key, label, min, max, step, def, unit, group]) => ({ key, label, min, max, step, def, unit, group }));
+
+  const ROLE_KEYS = { ink: 'nInk', echo: 'nEcho', sonar: 'nSonar', mech: 'nMech', keeper: 'nKeeper', bio: 'nBio', pearl: 'nPearl' };
+  const PRESETS = {
+    'Klasika': {},
+    'Rychlá hra': { tasks: 6, killCd: 18, sabCd: 25, meetTime: 40, speed: 1.25 },
+    'Všechny role': { tasks: 6, killCd: 48, fillTo: 10, saboteurs: 2, nInk: 1, nEcho: 1, nSonar: 1, nMech: 1, nKeeper: 1, nBio: 1, nPearl: 1 },
+  };
+
+  const COLORS = [
+    ['Azurová', 0x4fe3ff], ['Oranžová', 0xffa23d], ['Růžová', 0xff86c8], ['Žlutá', 0xfff06a], ['Perleťová', 0xf1f5ff], ['Modrá', 0x6f86ff],
+    ['Limetková', 0x8dff7a], ['Korálová', 0xff6b5c], ['Fialová', 0xa56bff], ['Mořská', 0x1fb5a0], ['Písková', 0xc9a06a], ['Břidlicová', 0x66798c],
+    // od 12 dál z obchodu a odměn (catalog.js) – přidávej jen na konec
+    ['Půlnoční', 0x23305e], ['Zlatá', 0xffc94d],
+  ];
+  const GLOWS = [['Podle těla', -1], ['Bílá', 0xffffff], ['Zlatá', 0xffc94d], ['Červená', 0xff5548], ['Zelená', 0x6dff9a], ['Fialová', 0xb07cff],
+    ['Tyrkysová', 0x3ff0d0], ['Růžová', 0xff7fd0], ['Duhová', -2]];   // -1 = podle těla, -2 = mění barvu
+  const TRIMS = [['Mosaz', 0xd2a860], ['Stříbro', 0xc8d8e0], ['Růžové zlato', 0xe8a08f], ['Tmavý kov', 0x3d4b57]];
+  const PATTERNS = ['Bez vzoru', 'Pruhy', 'Tečky', 'Vlnky', 'Půl na půl', 'Šupiny', 'Mramor', 'Hvězdná noc'];
+  const HATS = ['Nic', 'Anténa', 'Korál', 'Vrtulka', 'Ploutev', 'Mušlová koruna', 'Bublinky',
+    'Krabí klepeta', 'Kapitánská čepice', 'Chapadla', 'Světélko lampovníka', 'Perlová koruna'];
+  // Nálepky: [název, ikona z icons.js]. Jako ostatní vzhled jen přidávat na konec.
+  const MARKS = [['Hvězda', 'star'], ['Ozubené kolo', 'gear'], ['Tečka', 'dot'], ['Trojúhelník', 'triangle'], ['Kosočtverec', 'diamond'],
+    ['Kotva', 'anchor'], ['Blesk', 'bolt'], ['Srdce', 'heart'], ['Nota', 'note'], ['Slunce', 'sun'], ['Rybka', 'fish'], ['Krab', 'crab'], ['Chobotnice', 'octopus']];
+  const LOOK = { color: COLORS, glow: GLOWS, trim: TRIMS, pattern: PATTERNS, hat: HATS, mark: MARKS };
+  const BOT_NAMES = ['Šroubek', 'Bublina', 'Maják', 'Perla', 'Kotva', 'Jiskra', 'Vrtulka', 'Mušlík', 'Kompas', 'Vlnka'];
+
+  // Text od hráčů: bez řídicích a neviditelných znaků, s pevnou délkou
+  function cleanText(t, max) {
+    if (typeof t !== 'string') return '';
+    const s = t.slice(0, max * 4).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ');
+    return Array.from(s.replace(/\s+/g, ' ').trim()).slice(0, max).join('');
+  }
+  function cleanLook(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const out = { name: cleanText(src.name, 12) || 'Robot' };
+    for (const key in LOOK) {
+      const v = src[key];
+      out[key] = Number.isInteger(v) && v >= 0 && v < LOOK[key].length ? v : 0;
+    }
+    return out;
+  }
+  function cleanSettings(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {}, out = {};
+    for (const s of SETTINGS) {
+      const v = typeof src[s.key] === 'number' && Number.isFinite(src[s.key]) ? src[s.key] : s.def;
+      const steps = Math.round((Math.max(s.min, Math.min(s.max, v)) - s.min) / s.step);
+      out[s.key] = Math.min(s.max, +(s.min + steps * s.step).toFixed(2));
+    }
+    return out;
+  }
+
+  function shuffle(list, rng) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+  // Nikdy nerozdá tolik sabotérů, aby hra hned skončila.
+  const maxSaboteurs = (n) => Math.max(1, Math.floor((n - 1) / 2));
+
+  // Vrátí { idHráče: role }. forced = { id, role } jen pro trénink s boty.
+  function dealRoles(ids, settings, rng, forced) {
+    rng = rng || Math.random;
+    const n = ids.length, s = settings;
+    if (s.mode === 1 || s.mode === 2) {                     // módy bez tajných rolí
+      const nHunt = s.mode === 1 ? Math.min(s.saboteurs, maxSaboteurs(n)) : 0;
+      const deck = shuffle(ids.map((_, i) => (s.mode === 2 ? 'fighter' : i < nHunt ? 'hunter' : 'hider')), rng), out = {};
+      if (forced && roleMode(forced.role) === s.mode && ids.includes(forced.id)) {
+        const me = ids.indexOf(forced.id), at = deck.indexOf(forced.role);
+        if (at >= 0) [deck[me], deck[at]] = [deck[at], deck[me]];
+      }
+      ids.forEach((id, i) => { out[id] = deck[i]; });
+      return out;
+    }
+    if (forced && roleMode(forced.role) !== 0) forced = null;
+    const cards = (list) => list.flatMap((r) => new Array(s[ROLE_KEYS[r]]).fill(r));
+    const nSab = Math.min(s.saboteurs, maxSaboteurs(n));
+    const sabs = shuffle(cards(['ink', 'echo']), rng).slice(0, nSab);
+    while (sabs.length < nSab) sabs.push('sab');
+    const solos = cards(['pearl']).slice(0, Math.max(0, n - nSab - 2));
+    const nCrew = n - nSab - solos.length;
+    const crew = shuffle(cards(['sonar', 'mech', 'keeper', 'bio']), rng).slice(0, nCrew);
+    while (crew.length < nCrew) crew.push('crew');
+    const deck = shuffle([...sabs, ...solos, ...crew], rng), out = {};
+    if (forced && ROLES[forced.role] && ids.includes(forced.id)) {
+      let at = deck.indexOf(forced.role);
+      if (at < 0) {
+        const team = ROLES[forced.role].team === 'sab' ? 'sab' : 'crew';
+        at = deck.findIndex((r) => ROLES[r].team === team);
+        deck[at] = forced.role;
+      }
+      const me = ids.indexOf(forced.id);
+      [deck[me], deck[at]] = [deck[at], deck[me]];
+    }
+    ids.forEach((id, i) => { out[id] = deck[i]; });
+    return out;
+  }
+
+  // ---------- vlastní módy hráčů (okénko „+ Kód“) ----------
+  // Kód běží odděleně (mods.js) a vrátí jen popis módu. Tady se z něj vezme
+  // jen to, co hra zná, a všechno se omezí. Vlastní role mají klíč 'm_' + id.
+  const MOD_HOOKS = ['start', 'tick', 'kill', 'ability', 'task', 'end'];
+  const MOD_TEAMS = ['crew', 'sab', 'solo'];
+  const clampNum = (v, min, max, def) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : def);
+  function cleanRoleInfo(src) {
+    const r = src && typeof src === 'object' ? src : {};
+    return {
+      name: cleanText(r.name, 20) || 'Vlastní role',
+      desc: cleanText(r.desc, 160),
+      team: MOD_TEAMS.includes(r.team) ? r.team : 'crew',
+      color: Number.isInteger(r.color) && r.color >= 0 && r.color <= 0xffffff ? r.color : 0xffffff,
+      icon: typeof r.icon === 'string' && /^[a-z0-9-]{1,20}$/.test(r.icon) ? r.icon : 'star',
+      ability: cleanText(r.ability, 16),
+    };
+  }
+  function cleanMod(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const settings = {};
+    const rawSet = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+    for (const s of SETTINGS) {
+      if (s.key !== 'mode' && s.key !== 'public' && Object.hasOwn(rawSet, s.key) && typeof rawSet[s.key] === 'number' && Number.isFinite(rawSet[s.key])) settings[s.key] = rawSet[s.key];
+    }
+    const seen = new Set(), roles = [];
+    for (const r of Array.isArray(raw.roles) ? raw.roles.slice(0, 6) : []) {
+      if (!r || typeof r !== 'object') continue;
+      const id = String(r.id || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const info = cleanRoleInfo(r);
+      roles.push({
+        key: 'm_' + id, ...info,
+        count: Math.round(clampNum(r.count, 0, 3, 1)),
+        abilityCd: info.ability ? Math.round(clampNum(r.abilityCd, 3, 120, 20)) : 0,
+        speed: clampNum(r.speed, 0.5, 2, 1),
+      });
+    }
+    return {
+      name: cleanText(raw.name, 30) || 'Vlastní mód',
+      desc: cleanText(raw.desc, 200),
+      base: raw.base === 1 || raw.base === 2 ? raw.base : 0,
+      settings, roles,
+      hooks: MOD_HOOKS.filter((h) => Array.isArray(raw.hooks) && raw.hooks.includes(h)),
+    };
+  }
+  // Nastavení kola s módem: základ z přípravny, přes něj nastavení módu
+  const modSettings = (settings, mod) => (mod ? cleanSettings({ ...settings, ...mod.settings, mode: mod.base }) : settings);
+
+  const api = {
+    PROTOCOL: 5, MIN_PLAYERS: 4, ROLES, SETTINGS, ROLE_KEYS, PRESETS, LOOK, BOT_NAMES, MODES, WEAPONS, MOD_HOOKS,
+    cleanText, cleanLook, cleanSettings, dealRoles, shuffle, maxSaboteurs, roleMode, cleanMod, cleanRoleInfo, modSettings,
+  };
+  root.H9 = Object.assign(root.H9 || {}, { cfg: api });
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

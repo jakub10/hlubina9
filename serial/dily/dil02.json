@@ -1,0 +1,909 @@
+{
+ "title": "Hlubina 9 – Díl 2: Stopy u generátoru",
+ "w": 1280,
+ "h": 720,
+ "fps": 24,
+ "cast": {
+  "iskra": {
+   "name": "Kapitánka Iskra",
+   "look": {
+    "name": "Iskra",
+    "color": 3,
+    "glow": 2,
+    "trim": 0,
+    "pattern": 0,
+    "hat": 8,
+    "mark": 0
+   },
+   "voice": {
+    "speko": "cartesia",
+    "id": "b66b3a19-31b3-401f-8b08-40d46a61e4f1",
+    "jmeno": "Milena"
+   }
+  },
+  "sroubek": {
+   "name": "Šroubek",
+   "look": {
+    "name": "Šroubek",
+    "color": 6,
+    "glow": 0,
+    "trim": 1,
+    "pattern": 2,
+    "hat": 1,
+    "mark": 1
+   },
+   "voice": {
+    "speko": "cartesia",
+    "id": "82db1f84-5b96-4364-b04a-4c7ff80e2f8a",
+    "jmeno": "Jan",
+    "pitch": 2
+   }
+  },
+  "ploutev": {
+   "name": "Ploutev",
+   "look": {
+    "name": "Ploutev",
+    "color": 0,
+    "glow": 6,
+    "trim": 1,
+    "pattern": 3,
+    "hat": 4,
+    "mark": 10
+   },
+   "voice": {
+    "speko": "cartesia",
+    "id": "0b6d3ccb-f421-4e49-80f7-4bfa39f6eb8e",
+    "jmeno": "Marek"
+   }
+  },
+  "koral": {
+   "name": "Korál",
+   "look": {
+    "name": "Korál",
+    "color": 2,
+    "glow": 7,
+    "trim": 2,
+    "pattern": 0,
+    "hat": 2,
+    "mark": 7
+   },
+   "voice": {
+    "speko": "cartesia",
+    "id": "bdc4a3ce-2e22-4398-8cd6-76b7160d2298",
+    "jmeno": "Jana"
+   }
+  },
+  "tlumic": {
+   "name": "Tlumič",
+   "look": {
+    "name": "Tlumič",
+    "color": 8,
+    "glow": 5,
+    "trim": 3,
+    "pattern": 1,
+    "hat": 7,
+    "mark": 6
+   },
+   "voice": {
+    "speko": "soniox",
+    "id": "Adrian",
+    "jmeno": "Adrian",
+    "pitch": -2
+   }
+  },
+  "vypravec": {
+   "name": "Vypravěč",
+   "robot": false,
+   "voice": {
+    "speko": "soniox",
+    "id": "Daniel",
+    "jmeno": "Daniel",
+    "fx": "vypravec"
+   }
+  }
+ },
+ "start": {
+  "iskra": [
+   3.2,
+   9.4,
+   1,
+   [
+    0,
+    9
+   ]
+  ],
+  "sroubek": [
+   1.6,
+   8.0,
+   1,
+   [
+    0,
+    9
+   ]
+  ],
+  "koral": [
+   -1.6,
+   8.0,
+   1,
+   [
+    0,
+    9
+   ]
+  ],
+  "tlumic": [
+   -3.2,
+   9.6,
+   1,
+   [
+    0,
+    9
+   ]
+  ],
+  "ploutev": [
+   -1,
+   9,
+   0,
+   -1.5708,
+   "off"
+  ]
+ },
+ "beats": [
+  {
+   "cam": {
+    "pos": [
+     0,
+     16,
+     52
+    ],
+    "look": [
+     0,
+     4,
+     0
+    ],
+    "fov": 50,
+    "cut": true
+   }
+  },
+  {
+   "cam": {
+    "pos": [
+     6,
+     12,
+     35
+    ],
+    "look": [
+     0,
+     5,
+     0
+    ],
+    "fov": 50,
+    "slow": 0.25
+   }
+  },
+  {
+   "music": "zahada"
+  },
+  {
+   "fade": "in",
+   "dur": 1.5
+  },
+  {
+   "wait": 0.6
+  },
+  {
+   "say": "vypravec",
+   "text": "Minule na Hlubině devět: Ploutev zhasl ve skleněném tunelu."
+  },
+  {
+   "say": "vypravec",
+   "text": "A jeho světlo ukázalo ke generátoru."
+  },
+  {
+   "sfx": "uder"
+  },
+  {
+   "card": "HLUBINA 9",
+   "small": "Díl 2 · Stopy u generátoru",
+   "dur": 3.2,
+   "size": 92
+  },
+  {
+   "place": "Můstek"
+  },
+  {
+   "music": "napeti"
+  },
+  {
+   "cam": {
+    "pos": [
+     5.2,
+     9.4,
+     13.6
+    ],
+    "look": [
+     "iskra",
+     "sroubek",
+     "koral",
+     "tlumic"
+    ],
+    "fov": 52,
+    "cut": true
+   }
+  },
+  {
+   "wait": 1.0
+  },
+  {
+   "say": "sroubek",
+   "text": "Kapitánko, Ploutvovo světlo ukázalo ke generátoru."
+  },
+  {
+   "say": "iskra",
+   "text": "Tak se tam podíváme. Tlumiči, půjdeš s námi."
+  },
+  {
+   "say": "tlumic",
+   "text": "Klidně. Nemám co skrývat."
+  },
+  {
+   "say": "koral",
+   "text": "Já zůstanu tady a pohlídám sonar."
+  },
+  {
+   "say": "iskra",
+   "text": "Dobře. Jdeme."
+  },
+  {
+   "walk": "tlumic",
+   "to": [
+    24.6,
+    5.4,
+    0
+   ],
+   "speed": 3.3
+  },
+  {
+   "walk": "iskra",
+   "to": [
+    22.6,
+    4.8,
+    0
+   ],
+   "speed": 3.3,
+   "delay": 0.5
+  },
+  {
+   "walk": "sroubek",
+   "to": [
+    20.6,
+    5.6,
+    0
+   ],
+   "speed": 3.3,
+   "delay": 1.0
+  },
+  {
+   "walk": "koral",
+   "to": [
+    -0.6,
+    -13.2,
+    1
+   ],
+   "speed": 2.0,
+   "delay": 1.5
+  },
+  {
+   "wait": 2.2
+  },
+  {
+   "cam": {
+    "follow": "sroubek",
+    "look": [
+     "iskra",
+     "tlumic"
+    ]
+   }
+  },
+  {
+   "wait": 2.0
+  },
+  {
+   "say": "sroubek",
+   "text": "Tlumiči, proč tě včera v generátoru nikdo neviděl?",
+   "cam": "none"
+  },
+  {
+   "say": "tlumic",
+   "text": "Turbína se zasekla. Byl jsem za ní, celou dobu.",
+   "cam": "none"
+  },
+  {
+   "say": "iskra",
+   "text": "To zjistíme. Generátor nám řekne pravdu.",
+   "cam": "none"
+  },
+  {
+   "until": "sroubek"
+  },
+  {
+   "place": "Generátor"
+  },
+  {
+   "cam": {
+    "pos": [
+     17.8,
+     2.8,
+     8.6
+    ],
+    "look": [
+     "iskra",
+     "tlumic",
+     "sroubek"
+    ],
+    "fov": 52
+   }
+  },
+  {
+   "wait": 0.8
+  },
+  {
+   "face": "sroubek",
+   "to": "tlumic"
+  },
+  {
+   "say": "iskra",
+   "text": "Ukaž nám panel s proudem."
+  },
+  {
+   "walk": "tlumic",
+   "to": [
+    26.0,
+    8.0,
+    0
+   ],
+   "speed": 1.8
+  },
+  {
+   "walk": "iskra",
+   "to": [
+    24.6,
+    6.4,
+    0
+   ],
+   "speed": 1.8,
+   "delay": 0.3
+  },
+  {
+   "walk": "sroubek",
+   "to": [
+    24.0,
+    4.4,
+    0
+   ],
+   "speed": 1.8,
+   "delay": 0.6
+  },
+  {
+   "until": "sroubek"
+  },
+  {
+   "face": "tlumic",
+   "to": 1.5708
+  },
+  {
+   "cam": {
+    "pos": [
+     20.6,
+     2.8,
+     4.0
+    ],
+    "look": [
+     "iskra",
+     "tlumic",
+     "sroubek"
+    ],
+    "fov": 50
+   }
+  },
+  {
+   "say": "tlumic",
+   "text": "Tady. Vypínač nikdo nepřepnul. Proud vypadl odjinud."
+  },
+  {
+   "say": "sroubek",
+   "text": "Odjinud? Tak kudy se sem dostal sabotér?"
+  },
+  {
+   "wait": 0.4
+  },
+  {
+   "walk": "sroubek",
+   "to": [
+    27.4,
+    4.8,
+    0
+   ],
+   "speed": 1.6
+  },
+  {
+   "cam": {
+    "look": [
+     "sroubek"
+    ],
+    "dolly": 0.25
+   }
+  },
+  {
+   "until": "sroubek"
+  },
+  {
+   "face": "sroubek",
+   "to": 1.5708
+  },
+  {
+   "sfx": "napeti"
+  },
+  {
+   "say": "sroubek",
+   "text": "Tady je průlez! A na poklopu jsou zelené řasy."
+  },
+  {
+   "face": "iskra",
+   "to": "sroubek"
+  },
+  {
+   "face": "tlumic",
+   "to": "sroubek"
+  },
+  {
+   "cam": {
+    "look": [
+     "iskra",
+     "tlumic",
+     "sroubek"
+    ],
+    "dolly": 0
+   }
+  },
+  {
+   "say": "iskra",
+   "text": "Řasy? Ty rostou jen ve skleníku."
+  },
+  {
+   "say": "tlumic",
+   "text": "A ve skleníku byla prý celou dobu… Korál."
+  },
+  {
+   "sfx": "uder"
+  },
+  {
+   "say": "sroubek",
+   "text": "Průlezy vedou až k tunelu. Proto Ploutvovo světlo ukazovalo sem!"
+  },
+  {
+   "say": "iskra",
+   "text": "Na můstek. Hned zvoním poradu!"
+  },
+  {
+   "music": "napeti"
+  },
+  {
+   "walk": "iskra",
+   "to": [
+    0.9,
+    9.9,
+    1
+   ],
+   "speed": 4.8
+  },
+  {
+   "walk": "sroubek",
+   "to": [
+    2.8,
+    7.8,
+    1
+   ],
+   "speed": 4.8,
+   "delay": 0.4
+  },
+  {
+   "walk": "tlumic",
+   "to": [
+    -3.2,
+    9.6,
+    1
+   ],
+   "speed": 4.8,
+   "delay": 0.9
+  },
+  {
+   "wait": 1.0
+  },
+  {
+   "cam": {
+    "follow": "iskra",
+    "look": [
+     "iskra"
+    ]
+   }
+  },
+  {
+   "until": "iskra"
+  },
+  {
+   "place": "Můstek"
+  },
+  {
+   "cam": {
+    "pos": [
+     5.2,
+     9.4,
+     13.6
+    ],
+    "look": [
+     "iskra",
+     "sroubek"
+    ],
+    "fov": 52
+   }
+  },
+  {
+   "face": "iskra",
+   "to": [
+    0,
+    9
+   ]
+  },
+  {
+   "sfx": "zvon"
+  },
+  {
+   "emote": "iskra",
+   "e": 3,
+   "dur": 1.0
+  },
+  {
+   "music": "porada"
+  },
+  {
+   "wait": 0.6
+  },
+  {
+   "walk": "koral",
+   "to": [
+    -1.6,
+    8.0,
+    1
+   ],
+   "speed": 3.4
+  },
+  {
+   "wait": 1.0
+  },
+  {
+   "cam": {
+    "follow": "koral",
+    "look": [
+     "koral"
+    ],
+    "cut": true
+   }
+  },
+  {
+   "say": "koral",
+   "text": "Zase porada? Co se děje?",
+   "cam": "none"
+  },
+  {
+   "until": "koral"
+  },
+  {
+   "cam": {
+    "pos": [
+     5.2,
+     9.4,
+     13.6
+    ],
+    "look": [
+     "koral",
+     "tlumic",
+     "sroubek",
+     "iskra"
+    ],
+    "fov": 52
+   }
+  },
+  {
+   "until": "tlumic"
+  },
+  {
+   "until": "sroubek"
+  },
+  {
+   "face": "koral",
+   "to": [
+    0,
+    9
+   ]
+  },
+  {
+   "face": "tlumic",
+   "to": [
+    0,
+    9
+   ]
+  },
+  {
+   "face": "sroubek",
+   "to": [
+    0,
+    9
+   ]
+  },
+  {
+   "place": "Můstek – porada"
+  },
+  {
+   "wait": 0.6
+  },
+  {
+   "say": "iskra",
+   "text": "Korál, na průlezu u generátoru jsou řasy ze skleníku."
+  },
+  {
+   "say": "koral",
+   "text": "To mohl udělat kdokoli!"
+  },
+  {
+   "say": "sroubek",
+   "text": "Jenže o tunelu jsi věděla dřív než my. A řasy sázíš jenom ty."
+  },
+  {
+   "cam": {
+    "look": [
+     "koral"
+    ],
+    "dolly": 0.45
+   }
+  },
+  {
+   "say": "tlumic",
+   "text": "Přiznej to, Korál."
+  },
+  {
+   "wait": 1.0
+  },
+  {
+   "sfx": "napeti"
+  },
+  {
+   "say": "koral",
+   "text": "Dobře! Chtěla jsem mít stanici jen pro sebe a pro své řasy."
+  },
+  {
+   "cam": {
+    "look": [
+     "koral",
+     "tlumic",
+     "sroubek",
+     "iskra"
+    ],
+    "dolly": 0
+   }
+  },
+  {
+   "say": "iskra",
+   "text": "Hlasujeme."
+  },
+  {
+   "sfx": "hlas"
+  },
+  {
+   "wait": 0.35
+  },
+  {
+   "sfx": "hlas"
+  },
+  {
+   "wait": 0.35
+  },
+  {
+   "sfx": "hlas"
+  },
+  {
+   "wait": 0.5
+  },
+  {
+   "card": "KORÁL ODCHÁZÍ",
+   "small": "3 hlasy · Korál byla sabotérka",
+   "dur": 3.4,
+   "dim": true,
+   "size": 80
+  },
+  {
+   "say": "iskra",
+   "text": "Korál, ponorka tě odveze nahoru na hladinu."
+  },
+  {
+   "music": "zahada"
+  },
+  {
+   "walk": "koral",
+   "to": [
+    23.0,
+    -7.4,
+    1
+   ],
+   "speed": 3.0
+  },
+  {
+   "walk": "iskra",
+   "to": [
+    19.2,
+    -6.0,
+    1
+   ],
+   "speed": 3.0,
+   "delay": 1.0
+  },
+  {
+   "walk": "sroubek",
+   "to": [
+    21.4,
+    -7.2,
+    1
+   ],
+   "speed": 3.0,
+   "delay": 1.6
+  },
+  {
+   "walk": "tlumic",
+   "to": [
+    18.6,
+    -3.6,
+    1
+   ],
+   "speed": 3.0,
+   "delay": 2.2
+  },
+  {
+   "wait": 1.6
+  },
+  {
+   "cam": {
+    "follow": "sroubek",
+    "look": [
+     "koral",
+     "iskra"
+    ]
+   }
+  },
+  {
+   "until": "koral"
+  },
+  {
+   "place": "Dok ponorky"
+  },
+  {
+   "until": "sroubek"
+  },
+  {
+   "cam": {
+    "pos": [
+     16.0,
+     9.4,
+     -10.0
+    ],
+    "look": [
+     "koral",
+     "iskra",
+     "sroubek"
+    ],
+    "fov": 52
+   }
+  },
+  {
+   "face": "koral",
+   "to": "sroubek"
+  },
+  {
+   "until": "tlumic"
+  },
+  {
+   "wait": 0.5
+  },
+  {
+   "say": "koral",
+   "text": "Ještě se uvidíme, Hlubino devět."
+  },
+  {
+   "face": "koral",
+   "to": [
+    23,
+    -11
+   ]
+  },
+  {
+   "wait": 0.8
+  },
+  {
+   "sfx": "zapnuti"
+  },
+  {
+   "hide": "koral",
+   "bubbles": [
+    23,
+    7.2,
+    -11
+   ]
+  },
+  {
+   "wait": 1.6
+  },
+  {
+   "face": "iskra",
+   "to": "sroubek"
+  },
+  {
+   "say": "iskra",
+   "text": "Dobrá práce, Šroubku. Bez tebe bychom na to nepřišli."
+  },
+  {
+   "emote": "sroubek",
+   "e": 1,
+   "dur": 1.4
+  },
+  {
+   "say": "sroubek",
+   "text": "A co Ploutev? Půjde jeho lucerna opravit?"
+  },
+  {
+   "say": "iskra",
+   "text": "Zítra ji spravíme. Svítit bude jako dřív."
+  },
+  {
+   "music": "klid"
+  },
+  {
+   "wait": 0.8
+  },
+  {
+   "cam": {
+    "look": [
+     "tlumic"
+    ],
+    "dolly": 0.35,
+    "slow": 0.6
+   }
+  },
+  {
+   "wait": 1.0
+  },
+  {
+   "sfx": "duch"
+  },
+  {
+   "emote": "tlumic",
+   "e": 3,
+   "dur": 1.6
+  },
+  {
+   "wait": 1.8
+  },
+  {
+   "fade": "out",
+   "dur": 1.4
+  },
+  {
+   "say": "vypravec",
+   "text": "Je teď stanice opravdu v bezpečí? To uvidíte příště.",
+   "cam": "none"
+  },
+  {
+   "card": "POKRAČOVÁNÍ PŘÍŠTĚ",
+   "small": "Hlubina 9 · Díl 3",
+   "dur": 3.4,
+   "size": 76
+  }
+ ]
+}

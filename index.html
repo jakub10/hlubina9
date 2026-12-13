@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Hlubina 9</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  { "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  } }
+  </script>
+</head>
+<body>
+  <canvas id="view" aria-label="3D pohled do hry"></canvas>
+  <div id="vignette"></div>
+
+  <section id="menu" class="screen">
+    <div class="menu-card">
+      <p class="eyebrow">Podmořská stanice · 900 metrů pod hladinou</p>
+      <h1>Hlubina <span>9</span></h1>
+      <p class="lead">Oprav stanici, sleduj ostatní roboty a odhal sabotéra dřív, než všem zhasne lucerny.</p>
+      <label class="field" id="namefield"><span>Přezdívka (ne celé jméno)</span><input id="name" maxlength="12" autocomplete="off" spellcheck="false"></label>
+      <p id="playas" hidden></p>
+      <button type="button" id="solo" class="btn primary wide" disabled>Načítám oceán…</button>
+      <div class="online">
+        <button type="button" id="create" class="btn" disabled>Vytvořit online hru</button>
+        <form id="joinform"><input id="code" maxlength="8" placeholder="KÓD" aria-label="Kód místnosti" autocomplete="off" spellcheck="false">
+          <button class="btn" id="join" disabled>Připojit se</button></form>
+      </div>
+      <button type="button" class="btn wide" id="b-rooms" hidden><i data-ic="friends"></i>Veřejné hry</button>
+      <p id="menumsg" role="status"></p>
+      <div id="invites" aria-live="polite" hidden></div>
+      <div class="checks">
+        <label class="check"><input type="checkbox" id="quality" checked> Pěkná grafika (když se hra seká, sama se zjednoduší)</label>
+        <label class="check"><input type="checkbox" id="music" checked> Hudba</label>
+      </div>
+      <div class="links">
+        <button type="button" class="linkbtn" id="b-maps"><i data-ic="map"></i>Mapy <small id="mapstate"></small></button>
+        <button type="button" class="linkbtn" id="b-mod"><i data-ic="plus"></i>Kód <small id="modstate"></small></button>
+      </div>
+      <div id="cloudbar" hidden>
+        <button type="button" class="btn" id="b-account"><i data-ic="user"></i>Účet</button>
+        <button type="button" class="btn" id="b-board"><i data-ic="trophy"></i>Žebříček</button>
+        <div id="menuwallet" hidden></div>
+      </div>
+      <p class="note">Online hraj jen s lidmi, které znáš. Hráči se spojují napřímo, takže mohou zjistit IP adresy ostatních. Do chatu nepiš osobní údaje.<span id="cloudnote" hidden> <a href="privacy.html">Soukromí</a></span></p>
+    </div>
+  </section>
+
+  <!-- Přípravna -->
+  <div id="lobby" hidden>
+    <aside class="panel">
+      <h2>Přípravna</h2>
+      <div id="roomcode" hidden><span>Kód místnosti</span><b></b>
+        <button type="button" class="btn" id="copy">Kopírovat</button>
+        <button type="button" class="btn" id="b-invite" hidden><i data-ic="friends"></i>Pozvat kamarády</button></div>
+      <ul id="players"></ul>
+      <p id="lobbyinfo"></p>
+      <p id="lobbymod" hidden></p>
+      <div class="row">
+        <button type="button" class="btn" id="b-wardrobe"><i data-ic="shirt"></i>Šatník</button>
+        <button type="button" class="btn" id="b-settings"><i data-ic="gear"></i>Nastavení</button>
+        <button type="button" class="btn" id="b-lobbymap" hidden><i data-ic="map"></i>Mapa</button>
+      </div>
+      <button type="button" class="btn primary wide" id="b-go"></button>
+      <button type="button" class="btn wide" id="b-leave">Odejít do menu</button>
+    </aside>
+    <div class="panel" id="lobbychat">
+      <div class="log" aria-live="polite"></div>
+      <form class="chat"><input maxlength="100" placeholder="Napiš zprávu (Enter)" aria-label="Zpráva" autocomplete="off"><button class="btn">Poslat</button></form>
+    </div>
+    <div id="emotes"><button type="button" data-emote="1" aria-label="Zamávat"><i data-ic="wave"></i><small>1</small></button><button type="button" data-emote="2" aria-label="Otočka"><i data-ic="spin"></i><small>2</small></button><button type="button" data-emote="3" aria-label="Zablikat"><i data-ic="bulb"></i><small>3</small></button></div>
+    <div id="count" role="status"></div>
+  </div>
+
+  <!-- Kolo -->
+  <div id="hud" hidden>
+    <div id="top">
+      <div id="role"></div>
+      <div id="progress" aria-label="Postup oprav"><i></i><span>Opravy stanice</span></div>
+      <div id="room"></div>
+    </div>
+    <details id="tasks" open><summary>Úkoly</summary><ul></ul></details>
+    <div id="alert" role="alert" hidden></div>
+    <div id="fixguide" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 L35 33 L20 25 L5 33 Z"/></svg><span></span></div>
+    <div id="actions"></div>
+  </div>
+  <div id="play" hidden>
+    <div id="cross"></div>
+    <div id="prompt"></div>
+    <div id="energy"><i></i></div>
+    <div id="stick" aria-hidden="true"><i></i></div>
+    <div id="ventui" class="panel" hidden><div id="venthere"></div><p>Vyber průlez, kam přelézt, nebo vylez klávesou C.</p><div id="ventlist"></div></div>
+    <div id="podui" hidden><span>Kyslík</span><div class="bar"><i></i></div><b></b><small>Vystoupit: E</small></div>
+    <div id="lookpad" aria-hidden="true"><span><i data-ic="turn"></i></span></div>
+    <svg id="scanbar" viewBox="0 0 40 40" aria-hidden="true" hidden><circle class="bg" cx="20" cy="20" r="17"/><circle class="fg" cx="20" cy="20" r="17"/></svg>
+  </div>
+  <div id="reveal" role="status" hidden><div><span></span><h2></h2><p></p><small></small></div></div>
+  <div id="zapped" role="alert" hidden><canvas width="720" height="300"></canvas><h2>Lucerna ti zhasla</h2><p></p><small>Kliknutím přeskočíš</small></div>
+  <div id="toasts" aria-live="polite"></div>
+
+  <section id="wardrobe" class="side" role="dialog" aria-label="Šatník" hidden>
+    <div class="card"><h2>Šatník</h2>
+      <label class="field"><span>Přezdívka</span><input id="wname" maxlength="12" autocomplete="off" spellcheck="false"></label>
+      <div id="looks"></div>
+      <button type="button" class="btn" id="randomlook"><i data-ic="dice"></i>Náhodně</button>
+      <button type="button" class="btn primary" data-close="wardrobe">Hotovo</button></div>
+  </section>
+  <section id="settings" class="screen soft" role="dialog" aria-label="Nastavení hry" hidden>
+    <div class="card wide"><h2>Nastavení hry</h2><p id="setinfo"></p>
+      <div id="presets"></div>
+      <div id="setlist"></div>
+      <label class="field" id="training"><span>Moje role (jen trénink s boty)</span><select id="forced"></select></label>
+      <button type="button" class="btn primary" data-close="settings">Hotovo</button></div>
+  </section>
+  <section id="sabmenu" class="screen soft" role="dialog" aria-label="Sabotáže" hidden>
+    <div class="card"><h2>Vyber sabotáž</h2><div id="sablist"></div>
+      <button type="button" class="btn" data-close="sabmenu">Zavřít</button></div>
+  </section>
+  <section id="task" class="screen soft" role="dialog" aria-labelledby="task-title" hidden>
+    <div class="card"><h2 id="task-title"></h2><p id="task-help"></p><div id="task-body"></div>
+      <button type="button" class="btn" data-close="task">Zavřít (Esc)</button></div>
+  </section>
+  <section id="map" class="screen soft" role="dialog" aria-label="Mapa stanice" hidden>
+    <div class="card wide"><h2>Mapa stanice</h2><canvas id="mapcanvas" width="1240" height="470"></canvas>
+      <button type="button" class="btn" data-close="map">Zavřít (M)</button></div>
+  </section>
+  <section id="meeting" class="screen" role="dialog" aria-labelledby="meet-title" hidden>
+    <div class="card wide"><header><h2 id="meet-title"></h2><b id="meet-time"></b></header>
+      <p id="meet-sub"></p>
+      <div class="meet-cols"><div id="meet-list"></div>
+        <div id="meetchat"><div class="log" aria-live="polite"></div>
+          <form class="chat"><input maxlength="100" placeholder="Napiš zprávu" aria-label="Zpráva" autocomplete="off"><button class="btn">Poslat</button></form></div></div>
+      <button type="button" class="btn" id="skip">Nehlasovat pro nikoho</button></div>
+  </section>
+  <section id="end" class="screen" role="dialog" aria-labelledby="end-title" hidden>
+    <div class="card"><h2 id="end-title"></h2><p id="end-text"></p><ul id="end-roles"></ul><p id="end-saved" role="status"></p>
+      <button type="button" class="btn primary" id="again">Zpět do přípravny</button>
+      <button type="button" class="btn" id="quit">Odejít do menu</button></div>
+  </section>
+
+  <section id="account" class="screen" role="dialog" aria-labelledby="acc-title" hidden>
+    <div class="card" id="acccard"><h2 id="acc-title">Přihlášení</h2>
+      <p id="accmsg" role="status"></p>
+      <div id="authform">
+        <p class="hint">Účet ve hře máš přes Kamosféru. Hra uvidí jen tvoji přezdívku, kámoše a body, nikdy e-mail ani jméno.</p>
+        <button type="button" class="btn wide kamos" id="kamosfera"><img src="kamosfera.webp" alt="" width="22" height="22" loading="lazy">Přihlásit přes Kamosféru</button>
+        <p class="hint small">Nemáš Kamosféru? Založ si ji na <a href="https://kamosfera.online" target="_blank" rel="noopener">kamosfera.online</a>. <a href="privacy.html" target="_blank" rel="noopener">Jak hra zachází s údaji</a></p>
+      </div>
+      <div id="home" hidden>
+        <div id="wallet" aria-label="Moje bubliny, skeny a fotky"></div>
+        <div id="hometabs" role="tablist" hidden>
+          <button type="button" role="tab" data-tab="shop"><i data-ic="cart"></i>Obchod</button>
+          <button type="button" role="tab" data-tab="collection"><i data-ic="photo"></i>Sbírka</button>
+          <button type="button" role="tab" data-tab="friends"><i data-ic="friends"></i>Kamarádi</button>
+          <button type="button" role="tab" data-tab="accstats"><i data-ic="chart"></i>Statistiky</button>
+          <button type="button" role="tab" data-tab="profile"><i data-ic="gear"></i>Účet</button>
+        </div>
+        <div id="shop" class="items" hidden></div>
+        <div id="collection" class="items" hidden></div>
+        <div id="friends" hidden>
+          <form id="friendform"><input id="friendnick" maxlength="12" placeholder="Přezdívka kamaráda" aria-label="Přezdívka kamaráda" autocomplete="off" spellcheck="false"><button class="btn"><i data-ic="plus"></i>Přidat</button></form>
+          <div id="friendlist" class="items"></div>
+        </div>
+        <div id="accstats" hidden></div>
+        <div id="profile" hidden>
+          <p id="accmail"></p>
+          <form id="profileform">
+            <label class="field"><span>Přezdívka</span><input id="nick" minlength="2" maxlength="12" autocomplete="off" spellcheck="false" required></label>
+            <label class="check"><input type="checkbox" id="public"><span>Ukázat všem v žebříčku moji přezdívku, počet her a výher</span></label>
+            <button class="btn primary wide">Uložit</button>
+          </form>
+          <button type="button" class="btn wide" id="signout">Odhlásit se</button>
+          <button type="button" class="btn wide danger" id="delopen">Smazat účet</button>
+          <div id="delbox" hidden>
+            <p>Smaže se účet, statistiky, sbírka i místo v žebříčku. <b>Nejde to vrátit.</b></p>
+            <label class="field"><span>Napiš SMAZAT</span><input id="delword" autocomplete="off" maxlength="10"></label>
+            <button type="button" class="btn wide danger" id="delgo">Opravdu smazat účet</button>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="btn" data-hide>Zavřít</button></div>
+  </section>
+  <section id="modbox" class="screen soft" role="dialog" aria-labelledby="mod-title" hidden>
+    <div class="card wide"><h2 id="mod-title"><i data-ic="plus"></i>Kód: vlastní mód</h2>
+      <p>Sem vlož kód s novým módem, rolemi nebo pravidly a klikni <b>Aplikovat</b>. Mód platí jen u tebe: v sólo hře a v online místnosti,
+        kterou založíš (tam hrají všichni podle něj). Výsledky upravených her se neukládají do statistik ani odměn.</p>
+      <p class="warn">Kód běží odděleně od hry, na tvůj účet ani na internet nedosáhne. Přesto vkládej jen kód, kterému rozumíš.</p>
+      <textarea id="modcode" spellcheck="false" autocomplete="off" maxlength="20000" aria-label="Kód módu" placeholder="mod.name('Můj mód'); ..."></textarea>
+      <p id="modmsg" role="status"></p>
+      <div class="row">
+        <button type="button" class="btn primary" id="modapply"><i data-ic="check"></i>Aplikovat</button>
+        <button type="button" class="btn" id="modoff">Vypnout mód</button>
+        <button type="button" class="btn" id="modexample">Vložit příklad</button>
+      </div>
+      <details id="modhelp"><summary>Co může kód používat</summary>
+        <pre>mod.name('Jméno') · mod.desc('Popis') · mod.base(0|1|2)   (Klasika, Na schovávanou, Jiskrová bitva)
+mod.settings({ killCd: 20, speed: 1.5, tasks: 4, timeLimit: 120, ... })
+mod.role({ id, name, team: 'crew'|'sab'|'solo', count, color, icon, desc, ability, abilityCd, speed })
+mod.on('start' | 'tick' | 'kill' | 'ability' | 'task' | 'end', (e) =&gt; { ... })
+   e.players = [{ id, name, role, team, alive, bot, room, kills, tasks, done }], e.time
+   kill: e.killer, e.victim · ability: e.id · task: e.id, e.task · end: e.winner
+
+game.say(text) · game.tell(hráč, text) · game.kill(hráč) · game.revive(hráč)
+game.move(hráč, místo) · game.speed(hráč, 0.3–3) · game.cooldown(hráč, 'kill'|'ability', s)
+game.setRole(hráč, role) · game.task(hráč) · game.weapon(hráč, 'wand'|'harpoon'|'pulse')
+game.win('crew'|'sab'|'draw'|hráč, text) · game.players() · game.alive() · game.player(id)
+game.time() · game.random() · game.pick(seznam) · game.stations</pre></details>
+      <button type="button" class="btn" id="modclose">Zavřít</button></div>
+  </section>
+  <section id="maps" class="screen" role="dialog" aria-labelledby="maps-title" hidden>
+    <div class="card wide"><h2 id="maps-title"><i data-ic="map"></i>Mapy</h2>
+      <p id="maps-now"></p>
+      <p class="note">Na vlastní mapě se hraje stejně, jen výsledky se neukládají do statistik ani odměn. Mapy zveřejňují a hodnotí přihlášení hráči, hrát je může každý.</p>
+      <div id="maps-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="top"><i data-ic="trophy"></i>Nejlepší</button>
+        <button type="button" role="tab" data-tab="new"><i data-ic="sparkle"></i>Nové</button>
+        <button type="button" role="tab" data-tab="mine"><i data-ic="user"></i>Moje zveřejněné</button>
+        <button type="button" role="tab" data-tab="drafts"><i data-ic="wrench"></i>Koncepty</button>
+      </div>
+      <div id="maps-list" class="items"></div>
+      <p id="maps-msg" role="status"></p>
+      <div class="row">
+        <button type="button" class="btn" id="maps-default"><i data-ic="home"></i>Hrát výchozí stanici</button>
+        <button type="button" class="btn primary" id="maps-new"><i data-ic="plus"></i>Nová mapa</button>
+      </div>
+      <button type="button" class="btn" id="maps-close">Zavřít</button></div>
+  </section>
+  <section id="mapedit" role="dialog" aria-labelledby="me-title" hidden>
+    <header class="panel me-top">
+      <h2 id="me-title"><i data-ic="map"></i>Editor map</h2>
+      <label class="field"><span>Název</span><input id="me-name" maxlength="30" autocomplete="off" spellcheck="false"></label>
+      <div class="me-floors" role="group" aria-label="Patro">
+        <button type="button" class="btn" data-floor="1" aria-pressed="true">Horní patro <small>2</small></button>
+        <button type="button" class="btn" data-floor="0" aria-pressed="false">Dolní patro <small>1</small></button>
+      </div>
+      <div class="me-acts">
+        <button type="button" class="btn" id="me-check"><i data-ic="check"></i>Zkontrolovat</button>
+        <button type="button" class="btn" id="me-save"><i data-ic="home"></i>Uložit</button>
+        <button type="button" class="btn primary" id="me-play"><i data-ic="dice"></i>Hrát s boty</button>
+        <button type="button" class="btn" id="me-publish"><i data-ic="megaphone"></i>Zveřejnit</button>
+        <button type="button" class="btn" id="me-close">Zavřít</button>
+      </div>
+    </header>
+    <aside class="panel me-left"><div id="me-tools"></div><p id="me-hint"></p>
+      <button type="button" class="btn danger" id="me-clear"><i data-ic="close"></i>Vymazat celou mapu</button></aside>
+    <div id="me-board"><canvas id="me-canvas"></canvas></div>
+    <aside class="panel me-right"><h3>Místnosti</h3><div id="me-rooms"></div>
+      <button type="button" class="btn wide" id="me-addroom"><i data-ic="plus"></i>Přidat místnost</button>
+      <div id="me-msg" role="status"></div>
+      <p class="note">U zveřejněné mapy uvidí ostatní její název, názvy místností a tvoji přezdívku. Nepiš do nich osobní údaje.</p></aside>
+  </section>
+  <section id="board" class="screen" role="dialog" aria-labelledby="board-title" hidden>
+    <div class="card"><h2 id="board-title"><i data-ic="trophy"></i>Žebříček</h2>
+      <p>20 hráčů s nejvíc výhrami v online hře. Výsledky posílají hry samotných hráčů, takže je to jen pro zábavu.</p>
+      <div id="boardlist"></div>
+      <button type="button" class="btn" data-hide>Zavřít</button></div>
+  </section>
+  <section id="rooms" class="screen" role="dialog" aria-labelledby="rooms-title" hidden>
+    <div class="card wide"><h2 id="rooms-title"><i data-ic="friends"></i>Veřejné hry</h2>
+      <p>Místnosti, které někdo založil jako veřejné. Připojit se může kdokoli, kdo je tu vidí.</p>
+      <div id="roomlist" aria-live="polite"></div>
+      <p id="roommsg" role="status"></p>
+      <div class="row">
+        <button type="button" class="btn" id="roomrefresh"><i data-ic="spin"></i>Obnovit</button>
+        <button type="button" class="btn" id="roomclose">Zavřít</button>
+      </div></div>
+  </section>
+
+  <script src="js/data.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/catalog.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/room.js"></script>
+  <script src="js/mods.js"></script>
+  <script src="js/cloud-config.js"></script>
+  <script src="js/cloud.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/sea.js"></script>
+  <script src="js/robots.js"></script>
+  <script src="js/music.js"></script>
+  <script src="js/minigames.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/editor.js"></script>
+  <script src="js/rooms.js"></script>
+  <script src="js/game.js"></script>
+  <!-- Modul je přímo tady: samostatný soubor modulu by přes file:// nešel načíst. -->
+  <script type="module">
+    try {
+      const THREE = await import('three');
+      const load = (p) => import('three/addons/' + p);
+      const parts = await Promise.all([
+        load('postprocessing/EffectComposer.js'), load('postprocessing/RenderPass.js'),
+        load('postprocessing/UnrealBloomPass.js'), load('postprocessing/OutputPass.js'),
+        load('postprocessing/ShaderPass.js'), load('shaders/FXAAShader.js'),
+        load('environments/RoomEnvironment.js'), load('utils/BufferGeometryUtils.js'),
+      ]);
+      window.H9.start(THREE, Object.assign({}, ...parts));
+    } catch (err) {
+      console.error(err);
+      document.getElementById('solo').textContent = 'Nepodařilo se načíst 3D – zkontroluj internet';
+    }
+  </script>
+</body>
+</html>

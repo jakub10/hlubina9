@@ -1,0 +1,9 @@
+# Na web patří jen hra. Ostatní soubory se nenahrávají.
+*.md
+tests
+tools
+supabase
+.env*
+.vercel
+.claude
+serial

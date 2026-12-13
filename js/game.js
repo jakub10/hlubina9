@@ -1,0 +1,1898 @@
+// HLUBINA 9 – klient: ovládání, obrazovky a vykreslování.
+// O pravidlech nerozhoduje. Posílá požadavky přes session.send() a kreslí to,
+// co přijde od místnosti (zprávy 's' = stav, 'f' = pohyb, 'e' = událost).
+(function () {
+  'use strict';
+  const H9 = window.H9, d = H9.data, cfg = H9.cfg, snd = H9.sound, mg = H9.minigame;
+  const $ = (id) => document.getElementById(id);
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const near = (a, b, r) => a.level === b.level && dist(a, b) < r;
+  const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const R = 0.34, WALK = 4.1, RUN = 6, SEND_MS = 70;
+
+  let T, scene, camera, renderer, composer, bloom, smooth, warm, world, torch, marker, pearl, trail;
+  const itemMesh = {};        // Jiskrová bitva: nástroje na zemi, jeden InstancedMesh na druh
+  // Stupně kvality: [rozlišení, záře]. Hra sama sestoupí, když nestíhá.
+  const QUALITY = [[1.25, true], [1, true], [0.85, true], [0.8, false], [0.6, false], [0.45, false]];
+  let qLevel = 1, qTime = 0, qFrames = 0, qGood = 0, qBad = 0, qWait = 5, qLock = false, fancy = true;
+
+  let session = null;            // { room (jen hostitel), online, send, kick, close }
+  let connecting = false;
+  let people = 1;                // kolik lidí bylo v přípravně před kolem
+  let sea = null, haul = { scans: 0, photos: 0 }, roundT = 0, scan = null, aimed = null, nick = null, rareSeen = null;
+  let pod = null, podReady = 0, ventSig = '', lastVent = null;        // modul a průlez
+  const POD = H9.catalog.POD;
+  const inVentNow = () => !!(F && Number.isInteger(F.vn) && d.HATCHES[F.vn]);
+  const ventOptions = () => (inVentNow() ? d.HATCHES.map((h, i) => i).filter((i) => i !== F.vn && d.HATCHES[i].net === d.HATCHES[F.vn].net) : []);
+  const placeName = (h) => ((d.byId[d.areaAt(h.level, h.x, h.z)] || { name: '?' }).name) + (h.level ? ' · nahoře' : ' · dole');
+  let S = null, F = null;        // poslední stav a poslední rychlý pohled
+  const me = { level: 1, x: 0, z: 0, y: 6, tp: -1 };
+  const ents = new Map(), bodies = new Map(), fxMeshes = new Map();
+  let own = null, ownKey = '';   // model vlastního robota
+  let yaw = 0, pitch = 0, thirdPerson = false, torchOn = true, energy = 1, tired = false;
+  let stepT = 0, hudT = 0, sendT = 0, lastSent = '', alarmT = 0, trailUntil = 0, openFix = null, myEmote = 0, myEmoteT = 0;
+  const keys = {}, stick = { x: 0, y: 0 };
+
+  // ---------- uložené věci (jen v tomhle prohlížeči) ----------
+  const store = {
+    get(key) { try { return JSON.parse(localStorage.getItem('hlubina9-' + key)); } catch (e) { return null; } },
+    set(key, v) { try { localStorage.setItem('hlubina9-' + key, JSON.stringify(v)); } catch (e) { /* bez ukládání */ } },
+  };
+  let look = cfg.cleanLook(store.get('look'));
+  // Do místnosti jde jen vzhled, který hráč vlastní (bez účtu jen věci zdarma)
+  const wearable = (l) => H9.catalog.allowedLook(l, H9.account.owned());
+
+  // Oznámení: karta s ikonou. kind: '' (informace), 'good', 'bad', 'gold'
+  function toast(text, icon = 'info', kind = '') {
+    const box = $('toasts'), last = box.lastElementChild;
+    if (last && last.dataset.text === text) return;          // stejné hned znovu neukazovat
+    const n = el('div', 'note ' + kind), badge = el('span', 'badge');
+    n.dataset.text = text;
+    n.setAttribute('role', 'status');
+    badge.append(H9.icon(icon));
+    n.append(badge, el('span', 'txt', text), el('i', 'life'));
+    box.append(n);
+    while (box.children.length > 3) box.firstElementChild.remove();
+    requestAnimationFrame(() => n.classList.add('on'));
+    setTimeout(() => { n.classList.remove('on'); setTimeout(() => n.remove(), 400); }, 3600);
+  }
+  const clearToasts = () => $('toasts').replaceChildren();
+  // Zprávy od místnosti jsou jen text, ikonu a barvu vybere hra podle obsahu
+  const SAYS = [[/bóje/, 'lighthouse', 'bad'], [/zhasla/, 'bolt', 'bad'], [/opravená/, 'check', 'good'], [/dron/i, 'drone', 'good'],
+    [/rušený/, 'noise', 'bad'], [/autopilot/, 'user', ''], [/Výtah/, 'info', '']];
+  function sayToast(text) {
+    const hit = SAYS.find(([re]) => re.test(text));
+    toast(text, hit ? hit[1] : 'info', hit ? hit[2] : '');
+  }
+  const inGame = () => !!S && S.phase === 'game';
+  const inLobby = () => !!S && S.phase === 'lobby';
+  const you = () => S.game.you;
+  // Role může být i z vlastního módu hostitele: její popis přijde ve stavu (modRoles) a znovu se vyčistí
+  const modRole = (key, g = S && S.game) => (typeof key === 'string' && key.startsWith('m_') && g && g.modRoles && typeof g.modRoles === 'object'
+    && Object.hasOwn(g.modRoles, key) ? cfg.cleanRoleInfo(g.modRoles[key]) : null);
+  const roleInfo = (key, g) => (Object.hasOwn(cfg.ROLES, key) ? cfg.ROLES[key] : modRole(key, g));
+  const role = () => roleInfo(you().role) || cfg.ROLES.crew;
+  const modName = () => (S && typeof S.mod === 'string' ? cfg.cleanText(S.mod, 30) : '');
+  // Vlastní mapa hostitele: [otisk, název], nebo null = výchozí stanice
+  const mapName = () => (S && Array.isArray(S.map) ? cfg.cleanText(S.map[1], 30) || 'Vlastní mapa' : '');
+  const isSab = () => role().team === 'sab';
+  // Herní mód kola: 0 Klasika, 1 Na schovávanou, 2 Jiskrová bitva
+  const gmode = () => (S && S.game && (S.game.mode === 1 || S.game.mode === 2) ? S.game.mode : 0);
+  const weapon = () => (F && Array.isArray(F.wp) && Object.hasOwn(cfg.WEAPONS, F.wp[0]) ? cfg.WEAPONS[F.wp[0]] : null);
+  const playing = () => inGame() && S.game.state === 'play';
+  const riding = () => !!(F && F.lf && F.lf[2]);
+  const nameOf = (id) => { const p = S.roster.find((q) => q.id === id); return p ? p.look.name : '?'; };
+  const jammed = () => !!(F && F.sb && F.sb[0] === 'noise');
+  const DIALOGS = ['settings', 'wardrobe', 'sabmenu', 'map', 'maps'];
+  const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  const busy = () => !(playing() || inLobby()) || mg.isOpen || DIALOGS.some((id) => !$(id).hidden);
+  function closeDialogs() {
+    mg.close();
+    openFix = null;
+    for (const id of DIALOGS) $(id).hidden = true;
+  }
+
+  // =================== spojení s místností ===================
+  // Časovač ve workeru běží, i když je karta hostitele na pozadí.
+  function startTicker(fn) {
+    let worker = null, timer = 0, last = performance.now();
+    const beat = () => { const now = performance.now(), dt = (now - last) / 1000; last = now; fn(dt); };
+    try {
+      const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33)'], { type: 'text/javascript' }));
+      worker = new Worker(url);
+      URL.revokeObjectURL(url);
+      worker.onmessage = beat;
+      worker.onerror = () => { worker.terminate(); worker = null; timer = setInterval(beat, 33); };
+    } catch (e) { timer = setInterval(beat, 33); }
+    return () => { if (worker) worker.terminate(); clearInterval(timer); };
+  }
+  async function hostGame(online) {
+    let link = null;
+    const room = new H9.Room((id, m) => {
+      if (id === 'host') receive(m.t === 's' ? JSON.parse(JSON.stringify(m)) : m);
+      else if (link) link.send(id, m);
+    }, store.get('settings'));
+    room.join('host', wearable(look), true);
+    room.setMod(modForRoom());
+    room.setMap(H9.maps.active());
+    if (online) {
+      link = await H9.net.host(room, (t) => toast(t, 'link'));
+      room.code = link.code;
+    }
+    // Sólo hra se na skryté kartě pozastaví, online běží dál.
+    // Veřejnou místnost časovač zároveň ohlašuje v seznamu Veřejné hry (rooms.js)
+    const stop = startTicker((dt) => { if (online || !document.hidden) room.tick(dt); if (online) H9.rooms.beat(room); });
+    session = {
+      room, online,
+      send: (m) => room.message('host', m),
+      kick: (id) => link && link.kick(id),
+      close() { stop(); if (online) H9.rooms.beat(null); if (link) link.close(); H9.mods.stopAll(); },
+    };
+    room.tick(0.3);
+  }
+  const modForRoom = () => H9.mods.forRoom((text) => toast(text, 'warn', 'bad'));
+
+  // =================== okénko „+ Kód“ (vlastní mód) ===================
+  function paintModState() {
+    const a = H9.mods.active();
+    $('modstate').textContent = a ? '· zapnutý mód „' + a.spec.name + '“' : '';
+    $('modoff').disabled = !a;
+  }
+  function modMsg(text, kind) { $('modmsg').textContent = text; $('modmsg').className = kind || ''; }
+  // Mód jde měnit jen v menu nebo v přípravně, kterou hostuješ
+  const modEditable = () => !S || (inLobby() && amHost());
+  function openModBox() {
+    if (!$('modcode').value) $('modcode').value = H9.mods.saved();
+    modMsg(modEditable() ? '' : 'Mód můžeš změnit v menu nebo v přípravně, kterou hostuješ.', modEditable() ? '' : 'bad');
+    paintModState();
+    $('modbox').hidden = false;
+  }
+  async function applyMod() {
+    if (!modEditable()) return;
+    const code = $('modcode').value;
+    modMsg('Zkouším kód…');
+    $('modapply').disabled = true;
+    const res = await H9.mods.compile(code);
+    $('modapply').disabled = false;
+    if (res.error) { modMsg(res.error, 'bad'); return; }
+    if (!modEditable()) { modMsg('Mezitím začalo kolo, zkus to v přípravně.', 'bad'); return; }
+    H9.mods.setActive(code, res.spec);
+    if (session && session.room) session.room.setMod(modForRoom());
+    const r = res.spec.roles.length;
+    modMsg('Mód „' + res.spec.name + '“ je zapnutý. ' + cfg.MODES[res.spec.base].name + (r ? ', vlastních rolí: ' + r : '') + '.', 'ok');
+    paintModState();
+    snd.good();
+  }
+  function modOff() {
+    if (!modEditable()) return;
+    H9.mods.setActive($('modcode').value, null);
+    if (session && session.room) session.room.setMod(null);
+    modMsg('Mód je vypnutý, hraje se normálně.');
+    paintModState();
+  }
+  // Po načtení stránky zapne naposledy použitý mód (kód se znovu vyzkouší)
+  async function restoreMod() {
+    if (!H9.mods.wasOn()) { paintModState(); return; }
+    const code = H9.mods.saved(), res = await H9.mods.compile(code);
+    if (res.spec) H9.mods.setActive(code, res.spec);
+    paintModState();
+  }
+  async function joinGame(code) {
+    let link = null, over = false;
+    link = await H9.net.join(code, wearable(look), (m) => { if (!over) receive(m); }, (why) => { if (!over && session) leave(why); });
+    session = { room: null, online: true, send: (m) => link.send(m), close() { over = true; link.close(); } };
+  }
+  async function connect(fn, text) {
+    if (connecting || session) return;
+    connecting = true;
+    snd.unlock();
+    saveName($('name').value);
+    $('menumsg').textContent = text;
+    ['solo', 'create', 'join'].forEach((id) => { $(id).disabled = true; });
+    try {
+      await fn();
+      $('menumsg').textContent = '';
+    } catch (err) {
+      leave(err && err.message ? err.message : 'Spojení se nepovedlo.');
+    }
+    connecting = false;
+    ['solo', 'create', 'join'].forEach((id) => { $(id).disabled = false; });
+  }
+  function leave(message) {
+    if (session) session.close();
+    session = null;
+    S = F = null;
+    closeDialogs();
+    clearEnts();
+    releaseMouse();
+    sea.clear();
+    scan = null;
+    pod = null;
+    world.setZone('station');
+    d.load(null);
+    world.loadMap();
+    sea.loadMap();
+    resetLift();
+    for (const id of ['lobby', 'hud', 'play', 'meeting', 'end', 'reveal']) $(id).hidden = true;
+    $('vignette').className = '';
+    $('menu').hidden = false;
+    $('menumsg').textContent = message || '';
+    H9.music.set('menu');
+  }
+
+  // Zprávy mohou přijít ze sítě, takže se před použitím zkontrolují.
+  function receive(m) {
+    try {
+      if (m.t === 's') onState(m);
+      else if (m.t === 'f') onFast(m);
+      else if (m.t === 'e') onEvent(m.ev);
+      else if (m.t === 'map') onMap(m);
+    } catch (err) { console.warn('[hra] chybná zpráva', err); }
+  }
+  // Mapy od hostitele (posílá je jen jednou, v přípravně). Platí jen ta, jejíž otisk sedí.
+  const mapCache = new Map();
+  function onMap(m) {
+    if (typeof m.key !== 'string' || m.key.length > 40) return;
+    const def = d.cleanMap(m.def);
+    if (!def || d.keyOf(def) !== m.key) return;
+    mapCache.set(m.key, def);
+    while (mapCache.size > 4) mapCache.delete(mapCache.keys().next().value);
+  }
+  // Postaví stanici podle mapy z otisku ('' = výchozí). false = tuhle mapu nemáme.
+  function useMap(key) {
+    if (key !== d.mapKey) {
+      if (key && !mapCache.has(key)) return false;
+      d.load(key ? mapCache.get(key) : null);
+      if (d.mapKey !== key) return false;
+    }
+    world.loadMap();
+    sea.loadMap();
+    return true;
+  }
+  function onState(m) {
+    if (m.phase !== 'game' && m.phase !== 'lobby') return;
+    if (m.phase === 'game' && !(m.game && m.game.you && roleInfo(m.game.you.role, m.game))) return;
+    if (m.phase === 'game' && !useMap(Array.isArray(m.map) && typeof m.map[0] === 'string' ? m.map[0] : '')) {
+      if (!S || S.phase !== 'game') leave('Nepodařilo se načíst mapu hostitele. Zkus se připojit znovu.');
+      return;
+    }
+    m.settings = cfg.cleanSettings(m.settings);
+    m.roster = list(m.roster, 10).filter((p) => p && typeof p.id === 'string')
+      .map((p) => ({ id: p.id, look: cfg.cleanLook(p.look), ready: !!p.ready }));
+    const prev = S;
+    S = m;
+    if (!prev || prev.phase !== m.phase) enterPhase();
+    updateOwn();
+    if (inLobby()) { people = S.roster.length; drawLobby(); return; }
+    const was = prev && prev.phase === 'game' ? prev.game : null, st = m.game.state;
+    H9.music.set(st === 'meeting' ? 'meeting' : st === 'end' ? 'lobby' : 'game');
+    if (was && was.you.alive && !you().alive) { closeDialogs(); buildActions(); }
+    if (st === 'meeting') {
+      if (!was || was.state !== 'meeting') {
+        closeDialogs();
+        hideZapped();
+        releaseMouse();
+        clearToasts();
+        $('reveal').hidden = true;
+        $('meeting').hidden = false;
+        $('meetchat').querySelector('input').value = '';
+      }
+      drawMeeting();
+    } else $('meeting').hidden = true;
+    if (st === 'end' && $('end').hidden) showEnd();
+    drawTasks();
+  }
+  function onFast(m) {
+    const y = list(m.y, 5);
+    if (!S || y.length < 5 || !y.every(num) || !(y[1] >= 0 && y[1] < d.LEVELS)) return;
+    F = m;
+    F.cd = [0, 1, 2, 3, 4].map((i) => (num((m.cd || [])[i]) ? m.cd[i] : 0));
+    if (me.tp !== y[0]) {
+      Object.assign(me, { tp: y[0], level: y[1], x: y[2], y: y[3], z: y[4] });
+      lastSent = '';
+    }
+    const seen = new Set();
+    for (const e of list(m.ps, 24)) {
+      if (!Array.isArray(e) || typeof e[0] !== 'string' || !e.slice(2, 7).every(num)) continue;
+      const who = S.roster.find((p) => p.id === e[1]);
+      if (!who) continue;
+      seen.add(e[0]);
+      const key = JSON.stringify(who.look);
+      let q = ents.get(e[0]);
+      if (q && q.key !== key) { q.model.dispose(); ents.delete(e[0]); q = null; }
+      if (!q) {
+        q = { key, model: H9.makeRobot(T, who.look), x: e[3], y: e[4], z: e[5], yaw: e[6], speed: 0 };
+        scene.add(q.model.group);
+        ents.set(e[0], q);
+      }
+      Object.assign(q, { lookId: e[1], level: e[2], tx: e[3], ty: e[4], tz: e[5], tyaw: e[6], emote: e[8] || 0 });
+      if (q.ghost !== !!e[7]) { q.ghost = !!e[7]; q.model.setGhost(q.ghost); }
+    }
+    for (const [id, q] of ents) if (!seen.has(id)) { q.model.dispose(); ents.delete(id); }
+    syncBodies(list(m.b, 12));
+    syncFx(list(m.fx, 12));
+    world.setVents(new Set(list(m.ha, 8).filter((i) => Number.isInteger(i) && d.HATCHES[i])));
+    if (!inVentNow()) F.vn = null;
+    if (F.vn !== lastVent) ventChanged();
+    if (m.lf && num(m.lf[1])) {
+      const up = m.lf[0] === 0;
+      world.liftPads[up ? 1 : 0].visible = false;
+      world.liftPads[up ? 0 : 1].position.y = m.lf[1] - 0.06;
+    } else resetLift();
+    if (openFix && (!m.sb || m.sb[0] !== openFix)) { openFix = null; mg.close(); }
+  }
+  function onEvent(ev) {
+    if (!ev || !S) return;
+    if (ev.k === 'toast') sayToast(cfg.cleanText(ev.text, 120));
+    else if (ev.k === 'sound') { if (['zap', 'clang', 'alarm', 'good', 'bell', 'ability'].includes(ev.name)) snd[ev.name](); }
+    else if (ev.k === 'bubble') { if ([ev.x, ev.y, ev.z, ev.s].every(num)) world.bubble(ev.x, ev.y, ev.z, Math.min(ev.s, 8)); }
+    else if (ev.k === 'trail') showTrail(list(ev.pts, 90));
+    else if (ev.k === 'zapped') showZapped(ev.by ? cfg.cleanLook(ev.by) : null);
+  }
+
+  // =================== animace zhasnutí ===================
+  // Vlastní scéna: robot s lucernou místo hlavy vyšle jiskru, tvoje lucerna zabliká a zhasne.
+  let zapAnim = 0;
+  function showZapped(by) {
+    const box = $('zapped'), cv = box.querySelector('canvas'), g = cv.getContext('2d');
+    const meLook = (S.roster.find((p) => p.id === S.you) || {}).look || look;     // v kole může mít jinou barvu než v šatníku
+    const mine = cfg.LOOK.color[meLook.color][1], theirs = by ? cfg.LOOK.color[by.color][1] : 0x9fb4c8;
+    const glowOf = (l, body) => { const v = cfg.LOOK.glow[l.glow][1]; return v >= 0 ? v : body; };
+    const myGlow = glowOf(meLook, mine), theirGlow = by ? glowOf(by, theirs) : 0xff6b5c;
+    box.querySelector('p').textContent = by ? 'Zhasl tě ' + by.name + '.' : 'Tvoje lucerna zhasla.';
+    box.hidden = false;
+    box.classList.remove('out');
+    releaseMouse();
+    const start = performance.now(), LONG = 2600, W = cv.width, H = cv.height;
+    const rgb = (c, a) => 'rgba(' + (c >> 16 & 255) + ',' + (c >> 8 & 255) + ',' + (c & 255) + ',' + a + ')';
+    const bubbles = Array.from({ length: 26 }, () => ({ x: Math.random() * W, y: H + Math.random() * H, r: 2 + Math.random() * 5, v: 30 + Math.random() * 60 }));
+    // Robot: tři nohy, tělo, lucerna. lit = 0..1 jak moc svítí, tilt = náklon (pád)
+    function robot(x, y, s, body, glow, lit, tilt, face) {
+      g.save();
+      g.translate(x, y); g.rotate(tilt); g.scale(s * face, s);
+      g.strokeStyle = '#5b6b78'; g.lineWidth = 7; g.lineCap = 'round';
+      for (const [a, b] of [[-26, -44], [0, 6], [26, 44]]) { g.beginPath(); g.moveTo(a * 0.5, -8); g.lineTo(b, 58); g.stroke(); }
+      g.fillStyle = rgb(body, 1);
+      g.beginPath(); g.ellipse(0, -30, 34, 30, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(8, -24, 24, 20, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#c9a65e'; g.fillRect(-18, -74, 36, 10); g.fillRect(-14, -126, 28, 8);
+      if (lit > 0.02) {
+        const halo = g.createRadialGradient(0, -96, 4, 0, -96, 90);
+        halo.addColorStop(0, rgb(glow, 0.55 * lit)); halo.addColorStop(1, rgb(glow, 0));
+        g.fillStyle = halo; g.beginPath(); g.arc(0, -96, 90, 0, Math.PI * 2); g.fill();
+      }
+      g.fillStyle = lit > 0.02 ? rgb(glow, 0.35 + 0.65 * lit) : '#1d2a33';
+      g.strokeStyle = '#c9a65e'; g.lineWidth = 3;
+      g.beginPath(); g.roundRect(-16, -120, 32, 48, 10); g.fill(); g.stroke();
+      g.restore();
+    }
+    cancelAnimationFrame(zapAnim);
+    const frame = (now) => {
+      const t = (now - start) / LONG;
+      if (t >= 1 || box.hidden) { hideZapped(); return; }
+      g.clearRect(0, 0, W, H);
+      const sea = g.createLinearGradient(0, 0, 0, H);
+      sea.addColorStop(0, '#06263a'); sea.addColorStop(1, '#010a12');
+      g.fillStyle = sea; g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(180,230,255,.25)';
+      for (const b of bubbles) { b.y -= b.v / 60; if (b.y < -10) b.y = H + 10; g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill(); }
+      // 0–0.3 přiblížení, 0.3–0.45 jiskra, 0.45–0.75 blikání, pak pád a tma
+      const slide = Math.min(1, t / 0.3), ease = 1 - (1 - slide) ** 3;
+      const kx = by ? W * 0.18 + ease * 70 : -999, vx = W * 0.72;
+      const fall = Math.max(0, (t - 0.72) / 0.28);
+      let lit = 1;
+      if (t > 0.45) lit = t < 0.75 ? (Math.sin(t * 90) > 0.1 ? 1 - (t - 0.45) * 2.6 : 0.08) : 0;
+      if (by) robot(kx, H * 0.72, 1, theirs, theirGlow, 1, 0, 1);
+      robot(vx, H * 0.72 + fall * 30, 1, mine, myGlow, Math.max(0, lit), fall * 1.25, -1);
+      if (t > 0.28 && t < 0.5) {                        // klikatá jiskra od lucerny k lucerně
+        const k = (t - 0.28) / 0.22, x0 = by ? kx + 20 : W * 0.5, y0 = H * 0.72 - 96, x1 = vx - 20, y1 = H * 0.72 - 96;
+        g.strokeStyle = rgb(theirGlow, 1 - k * 0.5); g.lineWidth = 5; g.shadowColor = rgb(theirGlow, 1); g.shadowBlur = 24;
+        g.beginPath(); g.moveTo(x0, y0);
+        for (let i = 1; i <= 8; i++) { const f = i / 8; if (f > k + 0.15) break; g.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f + (i % 2 ? -18 : 18) * Math.random()); }
+        g.stroke(); g.shadowBlur = 0;
+      }
+      if (t > 0.42 && t < 0.52) { g.fillStyle = 'rgba(255,255,255,' + (0.35 - (t - 0.42) * 3.5) + ')'; g.fillRect(0, 0, W, H); }
+      if (t > 0.8) { g.fillStyle = 'rgba(0,0,0,' + Math.min(0.75, (t - 0.8) * 3.75) + ')'; g.fillRect(0, 0, W, H); }
+      zapAnim = requestAnimationFrame(frame);
+    };
+    zapAnim = requestAnimationFrame(frame);
+  }
+  function hideZapped() {
+    cancelAnimationFrame(zapAnim);
+    const box = $('zapped');
+    if (box.hidden) return;
+    box.classList.add('out');
+    setTimeout(() => { box.hidden = true; box.classList.remove('out'); }, 350);
+  }
+  function resetLift() { world.liftPads.forEach((p, i) => { p.visible = true; p.position.y = i * 6 - 0.06; }); }
+
+  function clearEnts() {
+    for (const q of ents.values()) q.model.dispose();
+    for (const b of bodies.values()) b.dispose();
+    for (const f of fxMeshes.values()) dropFx(f);
+    ents.clear(); bodies.clear(); fxMeshes.clear();
+    if (own) own.dispose();
+    own = null; ownKey = '';
+    trail.count = 0;
+  }
+  function updateOwn() {
+    const mine = S.roster.find((p) => p.id === S.you), key = mine ? JSON.stringify(mine.look) : '';
+    if (!mine || key === ownKey) return;
+    if (own) own.dispose();
+    own = H9.makeRobot(T, mine.look);
+    ownKey = key;
+    scene.add(own.group);
+  }
+  function syncBodies(rows) {
+    const seen = new Set();
+    for (const b of rows) {
+      if (!Array.isArray(b) || !b.slice(2, 6).every(num)) continue;
+      seen.add(b[0]);
+      const who = S.roster.find((p) => p.id === b[1]);
+      if (bodies.has(b[0]) || !who) continue;
+      const model = H9.makeRobot(T, who.look);
+      model.group.position.set(b[3], d.heightAt(b[2], b[3], b[4]), b[4]);
+      model.group.rotation.y = b[5];
+      model.shutDown();
+      model.at = { level: b[2], x: b[3], z: b[4] };
+      scene.add(model.group);
+      bodies.set(b[0], model);
+    }
+    for (const [id, model] of bodies) if (!seen.has(id)) { model.dispose(); bodies.delete(id); }
+  }
+  function dropFx(m) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
+  function syncFx(rows) {
+    const seen = new Set();
+    for (const f of rows) {
+      if (!Array.isArray(f) || !f.slice(1, 5).every(num)) continue;
+      const key = f.join();
+      seen.add(key);
+      if (fxMeshes.has(key)) continue;
+      const [kind, level, x, z, r] = f, ink = kind === 'ink', y = d.heightAt(level, x, z);
+      const m = ink
+        ? new T.Mesh(new T.SphereGeometry(r, 24, 14), new T.MeshBasicMaterial({ color: 0x0a0718, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false }))
+        : new T.Mesh(new T.CylinderGeometry(r, r, 2.6, 32, 1, true), new T.MeshBasicMaterial({ color: 0xfff06a, transparent: true, opacity: 0.1, side: T.DoubleSide, depthWrite: false }));
+      m.position.set(x, y + (ink ? 1.2 : 1.3), z);
+      if (ink) m.scale.y = 0.5;
+      m.renderOrder = 6;
+      m.userData = { ink, level, x, z, r };
+      scene.add(m);
+      fxMeshes.set(key, m);
+    }
+    for (const [key, m] of fxMeshes) if (!seen.has(key)) { dropFx(m); fxMeshes.delete(key); }
+  }
+  // Nástroje na zemi se točí a pohupují, ať jsou vidět zdálky
+  const itemDummy = { o: null };
+  function drawItems(rows, now) {
+    const o = itemDummy.o || (itemDummy.o = new T.Object3D()), n = {};
+    for (const k in itemMesh) n[k] = 0;
+    for (const it of rows) {
+      if (!Array.isArray(it) || !Object.hasOwn(itemMesh, it[1]) || !it.slice(2, 5).every(num) || n[it[1]] >= 12) continue;
+      o.position.set(it[3], d.heightAt(it[2], it[3], it[4]) + 0.75 + Math.sin(now * 0.003 + it[3]) * 0.12, it[4]);
+      o.rotation.set(0, now * 0.002, 0);
+      o.updateMatrix();
+      itemMesh[it[1]].setMatrixAt(n[it[1]]++, o.matrix);
+    }
+    for (const k in itemMesh) { itemMesh[k].count = n[k]; itemMesh[k].instanceMatrix.needsUpdate = true; }
+  }
+  function showTrail(pts) {
+    const o = new T.Object3D();
+    let n = 0;
+    const c = new T.Color();
+    for (const p of pts) {
+      if (!Array.isArray(p) || !p.slice(0, 3).every(num)) continue;
+      o.position.set(p[1], d.heightAt(p[0], p[1], p[2]) + 0.05, p[2]);
+      o.updateMatrix();
+      const who = typeof p[3] === 'string' && S.roster.find((q) => q.id === p[3]);
+      c.setHex(who ? cfg.LOOK.color[who.look.color][1] : 0x6dffb0).multiplyScalar(1.6);   // barva stopy = barva robota
+      trail.setColorAt(n, c);
+      trail.setMatrixAt(n++, o.matrix);
+    }
+    trail.count = n;
+    trail.instanceMatrix.needsUpdate = true;
+    if (trail.instanceColor) trail.instanceColor.needsUpdate = true;
+    trailUntil = performance.now() + 1600;
+  }
+
+  // =================== přechody mezi obrazovkami ===================
+  function enterPhase() {
+    closeDialogs();
+    hideZapped();
+    clearEnts();
+    releaseMouse();
+    F = null;
+    me.tp = -1;
+    yaw = 0; pitch = 0; energy = 1; tired = false;
+    clearToasts();
+    $('menu').hidden = true;
+    $('play').hidden = false;
+    $('end').hidden = $('meeting').hidden = $('reveal').hidden = true;
+    $('lobby').hidden = !inLobby();
+    $('hud').hidden = !inGame();
+    $('vignette').className = '';
+    resetLift();
+    world.setZone(inLobby() ? 'lobby' : 'station');
+    H9.music.set(inLobby() ? 'lobby' : 'game');
+    scan = null;
+    pod = null;
+    podReady = 0;
+    lastVent = null;
+    world.setVents(new Set());
+    $('scanbar').toggleAttribute('hidden', true);
+    if (!inGame()) { sea.clear(); return; }
+    haul = { scans: 0, photos: 0 };
+    roundT = 0;
+    rareSeen = null;
+    sea.reset();
+    if (document.activeElement) document.activeElement.blur();
+    $('role').replaceChildren(H9.icon(role().icon), document.createTextNode(role().name));
+    $('role').style.color = hex(role().color);
+    buildActions();
+    taskSig = '';
+    const box = $('reveal');
+    box.querySelector('span').replaceChildren(H9.icon(role().icon));
+    box.querySelector('span').style.color = hex(role().color);
+    box.querySelector('h2').textContent = role().name;
+    box.querySelector('h2').style.color = hex(role().color);
+    box.querySelector('p').textContent = role().desc;
+    const hunters = list(S.game.hunters, 4).filter((id) => typeof id === 'string' && id !== S.you);
+    box.querySelector('small').textContent = list(you().mates, 3).length ? 'S tebou: ' + you().mates.map(nameOf).join(', ')
+      : hunters.length && !isSab() ? 'Lovec: ' + hunters.map(nameOf).join(', ') : gmode() === 2 ? 'Zhasínáš klávesou F, až budeš mít nástroj'
+        : role().ability ? 'Schopnost použiješ klávesou G' : '';
+    if (modName()) box.querySelector('small').textContent += (box.querySelector('small').textContent ? ' · ' : '') + 'Vlastní mód: ' + modName();
+    if (mapName()) box.querySelector('small').textContent += (box.querySelector('small').textContent ? ' · ' : '') + 'Mapa: ' + mapName();
+    box.hidden = false;
+    const shown = S;
+    setTimeout(() => { if (!S || S.phase === shown.phase) box.hidden = true; }, 5000);
+  }
+  function showEnd() {
+    const r = S.game.result || {}, mine = role().team;
+    closeDialogs();
+    releaseMouse();
+    const won = r.winner === 'solo' ? r.soloId === S.you : r.winner === mine;
+    $('end-title').replaceChildren(H9.icon(won ? 'trophy' : r.winner === 'draw' ? 'hand' : 'water', won ? 'big gold' : 'big'),
+      document.createTextNode(won ? 'Vyhráváš!' : r.winner === 'draw' ? 'Remíza' : 'Tentokrát to nevyšlo'));
+    $('end-text').textContent = cfg.cleanText(r.why, 120);
+    $('end-roles').replaceChildren(...S.roster.map((p) => {
+      const key = (r.roles || {})[p.id], info = roleInfo(key) || cfg.ROLES.crew;
+      const li = el('li', '', p.look.name + (p.id === S.you ? ' (ty)' : '')), b = H9.iconText('b', info.icon, info.name);
+      b.style.color = hex(info.color);
+      li.append(b);
+      return li;
+    }));
+    $('again').disabled = !session || !session.room;
+    $('again').textContent = session && session.room ? 'Zpět do přípravny' : 'Čeká se na hostitele…';
+    $('end-saved').textContent = '';
+    const shown = session, round = { role: you().role, won, online: !!(session && session.online && people >= 2), ...haul };
+    // Upravená hra (mód z „+ Kód“) se do statistik ani odměn nepočítá
+    if (modName()) $('end-saved').textContent = 'Hrálo se s vlastním módem „' + modName() + '“, výsledek se neukládá.';
+    else if (mapName()) $('end-saved').textContent = 'Hrálo se na vlastní mapě „' + mapName() + '“, výsledek se neukládá.';
+    else H9.account.finished(round).then((text) => { if (session === shown && !$('end').hidden) $('end-saved').textContent = text; });
+    $('end').hidden = false;
+    if (won) snd.win(); else snd.lose();
+  }
+
+  // =================== přípravna ===================
+  const amHost = () => !!(session && session.room);
+  function drawLog(box, rows) {
+    const stay = box.scrollHeight - box.scrollTop - box.clientHeight > 60;
+    box.replaceChildren(...list(rows, 24).filter(Array.isArray).map((l) => {
+      const p = el('p', l[3] ? 'ghost' : l[0] ? '' : 'sys');
+      if (l[0]) {
+        const who = S.roster.find((q) => q.id === l[0]), b = el('b', '', cfg.cleanText(l[1], 12) + (l[3] ? ' (signál)' : ''));
+        if (who) b.style.color = hex(cfg.LOOK.color[who.look.color][1]);
+        p.append(b);
+      }
+      p.append(cfg.cleanText(l[2], 120));
+      return p;
+    }));
+    if (!stay) box.scrollTop = box.scrollHeight;
+  }
+  function drawLobby() {
+    const code = H9.net.cleanCode(S.code);
+    $('roomcode').hidden = !code;
+    $('b-invite').hidden = !code || !H9.account.canInvite();
+    $('roomcode').querySelector('b').textContent = code;
+    $('players').replaceChildren(...S.roster.map((p) => {
+      const li = el('li'), dot = el('i');
+      dot.style.background = hex(cfg.LOOK.color[p.look.color][1]);
+      const label = p.id === S.host ? H9.iconText('small', 'home', 'hostitel') : p.ready ? H9.iconText('small', 'check', 'připravený', 'ok') : el('small', '', 'chystá se');
+      li.append(dot, el('span', '', p.look.name + (p.id === S.you ? ' (ty)' : '')), label);
+      if (amHost() && p.id !== S.you) {
+        const b = el('button', 'x');
+        b.append(H9.icon('close'));
+        b.type = 'button';
+        b.setAttribute('aria-label', 'Odebrat hráče ' + p.look.name);
+        b.onclick = () => session.kick(p.id);
+        li.append(b);
+      }
+      return li;
+    }));
+    const total = num(S.total) ? S.total : S.roster.length;
+    $('lobbyinfo').textContent = 'Lidé ' + S.roster.length + ' z ' + S.settings.maxPlayers + ' · s boty celkem ' + total;
+    const extra = [modName() && 'vlastní mód „' + modName() + '“', mapName() && 'mapa „' + mapName() + '“'].filter(Boolean);
+    $('lobbymod').hidden = !extra.length;
+    $('lobbymod').textContent = extra.length ? 'Hraje se ' + extra.join(' a ') + ' od hostitele. Výsledky se neukládají.' : '';
+    $('b-lobbymap').hidden = !amHost();
+    const mine = S.roster.find((p) => p.id === S.you);
+    $('b-go').textContent = amHost() ? (F && F.count ? 'Zrušit ponor' : 'Ponořit se!') : mine && mine.ready ? 'Ještě nejsem připravený' : 'Jsem připravený';
+    drawLog($('lobbychat').querySelector('.log'), S.log);
+    if (!$('wardrobe').hidden) paintWardrobe();
+    if (!$('settings').hidden) paintSettings();
+  }
+  function go() {
+    if (!inLobby()) return;
+    snd.click();
+    if (amHost()) {
+      const problem = session.room.launch();
+      if (problem) toast(problem, 'warn', 'bad');
+    } else {
+      const mine = S.roster.find((p) => p.id === S.you);
+      session.send({ t: 'ready', on: !(mine && mine.ready) });
+    }
+  }
+  function emote(n) {
+    if (!inLobby() || !session) return;
+    myEmote = n; myEmoteT = 2;
+    session.send({ t: 'emote', n });
+  }
+  async function copyInvite() {
+    const code = H9.net.cleanCode(S && S.code);
+    const text = location.protocol === 'file:' ? code : location.origin + location.pathname + '#room=' + code;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(location.protocol === 'file:' ? 'Kód je zkopírovaný.' : 'Odkaz na místnost je zkopírovaný.', 'link', 'good');
+    } catch (e) { toast('Kopírování nejde, opiš kód: ' + code, 'warn', 'bad'); }
+  }
+
+  // ---------- šatník ----------
+  const LOOK_NAMES = { color: 'Barva těla', glow: 'Světlo lucerny', trim: 'Kov', pattern: 'Vzor', hat: 'Ozdoba', mark: 'Nálepka' };
+  let lookTimer = 0;
+  function saveLook(change) {
+    look = cfg.cleanLook({ ...look, ...change });
+    store.set('look', look);
+    H9.account.lookChanged();
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(() => { if (session && inLobby()) session.send({ t: 'look', look: wearable(look) }); }, 150);
+  }
+  function saveName(text) {
+    const name = cfg.cleanText(text, 12);
+    if (name) saveLook({ name });
+  }
+  function buildWardrobe() {
+    for (const [key, label] of Object.entries(LOOK_NAMES)) {
+      const box = el('div', 'looks');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', label);
+      cfg.LOOK[key].forEach((opt, i) => {
+        const isColor = Array.isArray(opt) && typeof opt[1] === 'number', isMark = Array.isArray(opt) && !isColor;
+        const b = el('button', isColor ? 'swatch' : isMark ? 'chip mark' : 'chip', isColor || isMark ? '' : opt);
+        if (isMark) { b.append(H9.icon(opt[1])); b.title = opt[0]; b.setAttribute('aria-label', opt[0]); }
+        b.type = 'button';
+        b.dataset.key = key;
+        b.dataset.i = i;
+        if (isColor) {
+          b.style.background = opt[1] < 0 ? 'conic-gradient(#4fe3ff,#ffa23d,#ff86c8,#8dff7a,#4fe3ff)' : hex(opt[1]);
+          b.title = opt[0];
+          b.setAttribute('aria-label', opt[0]);
+        }
+        b.onclick = () => { snd.click(); saveLook({ [key]: i }); paintWardrobe(); };
+        box.append(b);
+      });
+      $('looks').append(el('h3', '', label), box);
+    }
+  }
+  function paintWardrobe() {
+    if (!S) return;
+    const taken = new Set(S.roster.filter((p) => p.id !== S.you).map((p) => p.look.color));
+    for (const b of $('looks').querySelectorAll('button')) {
+      const i = Number(b.dataset.i), on = look[b.dataset.key] === i;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on);
+      const it = H9.catalog.itemFor(b.dataset.key, i), locked = !!it && !H9.account.owned().has(it.id);
+      b.classList.toggle('locked', locked);
+      b.title = locked ? (it.photos ? 'Zamčeno: Odměna za ' + it.photos + (it.photos === 1 ? ' fotku' : it.photos < 5 ? ' fotky' : ' fotek') : 'Zamčeno: Koupíš v Moje stanice → Obchod') : Array.isArray(cfg.LOOK[b.dataset.key][i]) ? cfg.LOOK[b.dataset.key][i][0] : '';
+      b.disabled = locked || (b.dataset.key === 'color' && taken.has(i));
+    }
+  }
+  function openWardrobe() {
+    if (!inLobby()) return;
+    closeDialogs();
+    releaseMouse();
+    // Když je barva obsazená, místnost dala jinou. Šatník ukáže tu skutečnou.
+    const mine = S.roster.find((p) => p.id === S.you);
+    if (mine) look = { ...look, color: mine.look.color };
+    $('wname').value = look.name;
+    $('wardrobe').hidden = false;
+    paintWardrobe();
+  }
+
+  // ---------- nastavení ----------
+  function changeSettings(change) {
+    if (!amHost() || !inLobby()) return;
+    session.room.setSettings(change);
+    store.set('settings', session.room.settings);
+    session.room.sendSlow();
+  }
+  function buildSettings() {
+    const groups = {};
+    for (const s of cfg.SETTINGS) {
+      if (!groups[s.group]) {
+        groups[s.group] = el('section');
+        groups[s.group].append(el('h3', '', s.group));
+        $('setlist').append(groups[s.group]);
+      }
+      const row = el('div', 'set'), text = el('span', '', s.label), val = el('output');
+      const roleKey = Object.keys(cfg.ROLE_KEYS).find((k) => cfg.ROLE_KEYS[k] === s.key);
+      if (roleKey) {
+        text.replaceChildren(H9.icon(cfg.ROLES[roleKey].icon), document.createTextNode(s.label));
+        text.append(el('small', '', cfg.ROLES[roleKey].desc));
+      }
+      val.dataset.key = s.key;
+      const btn = (sign, label) => {
+        const b = el('button', '', sign > 0 ? '+' : '−');
+        b.type = 'button';
+        b.setAttribute('aria-label', label + ': ' + s.label);
+        b.onclick = () => { snd.click(); changeSettings({ [s.key]: S.settings[s.key] + sign * s.step }); };
+        return b;
+      };
+      row.append(text, btn(-1, 'Méně'), val, btn(1, 'Více'));
+      groups[s.group].append(row);
+    }
+    for (const [name, change] of Object.entries(cfg.PRESETS)) {
+      const b = el('button', 'btn', name);
+      b.type = 'button';
+      // Předvolba mění pravidla, ne to, jestli je místnost veřejná
+      b.onclick = () => { snd.click(); changeSettings({ ...cfg.cleanSettings({}), public: S.settings.public, ...change }); };
+      $('presets').append(b);
+    }
+    $('forced').onchange = () => { if (amHost()) session.room.forcedRole = $('forced').value || null; };
+  }
+  function paintSettings() {
+    const host = amHost(), total = num(S.total) ? S.total : S.roster.length;
+    for (const o of $('setlist').querySelectorAll('output')) {
+      const s = cfg.SETTINGS.find((q) => q.key === o.dataset.key), v = S.settings[s.key];
+      o.textContent = s.key === 'reveal' ? (v ? 'Ano' : 'Ne') : s.key === 'public' ? (v ? 'Veřejná' : 'Soukromá')
+        : s.key === 'mode' ? cfg.MODES[v].name : String(v).replace('.', ',') + s.unit;
+      if (s.key === 'public') {
+        // Veřejná nebo soukromá má smysl jen u online hry
+        o.closest('section').hidden = !session || !session.online;
+        const t = o.parentNode.firstChild, why = v && amHost() ? H9.rooms.problem() : '';
+        (t.querySelector('small') || t.appendChild(el('small'))).textContent = !v ? 'Připojit se dá jen s kódem místnosti.'
+          : why ? why + ' Zatím se připojí jen ten, kdo zná kód.' : 'Hra je v seznamu Veřejné hry, připojit se může kdokoli.';
+      }
+      if (s.key === 'mode') {
+        const t = o.parentNode.firstChild;
+        (t.querySelector('small') || t.appendChild(el('small'))).textContent = cfg.MODES[v].desc;
+      }
+      o.previousSibling.disabled = !host || v <= s.min;
+      o.nextSibling.disabled = !host || v >= s.max;
+    }
+    $('presets').hidden = !host;
+    $('training').hidden = !host || S.roster.length > 1;
+    // Trénink nabízí jen role zvoleného módu
+    const mode = S.settings.mode || 0, sig = 'm' + mode;
+    if ($('forced').dataset.mode !== sig) {
+      $('forced').dataset.mode = sig;
+      $('forced').replaceChildren(new Option('Náhodná', ''), ...Object.entries(cfg.ROLES).filter(([k]) => cfg.roleMode(k) === mode).map(([k, r]) => new Option(r.name, k)));
+      if (host && session.room.forcedRole && cfg.roleMode(session.room.forcedRole) !== mode) session.room.forcedRole = null;
+      if (host) $('forced').value = session.room.forcedRole || '';
+    }
+    const limit = cfg.maxSaboteurs(Math.max(total, cfg.MIN_PLAYERS));
+    $('setinfo').textContent = (host ? '' : 'Nastavení mění hostitel. ') + 'Robotů ve hře: ' + total + '. ' + (mode === 2 ? 'Každý hraje sám za sebe.'
+      : (mode === 1 ? 'Lovců: ' : 'Sabotérů: ') + Math.min(S.settings.saboteurs, limit) + (S.settings.saboteurs > limit ? ' (víc jich v tomhle počtu hrát nemůže)' : '') + '.');
+  }
+  function openSettings() {
+    if (!inLobby()) return;
+    closeDialogs();
+    releaseMouse();
+    $('settings').hidden = false;
+    if (amHost()) $('forced').value = session.room.forcedRole || '';
+    paintSettings();
+  }
+
+  // =================== porada ===================
+  function drawMeeting() {
+    const m = S.game.meeting;
+    if (!m) return;
+    const alive = list(m.alive, 10), voted = list(m.voted, 10), mates = list(you().mates, 3);
+    const canVote = you().alive && !voted.includes(S.you) && !m.done;
+    if (m.done) {
+      $('meet-title').textContent = m.out ? nameOf(m.out) + ' odplouvá v záchranné kapsli' : 'Nikdo neodplouvá';
+      const text = { sab: 'Patřil k sabotérům!', crew: 'Patřil k posádce…', solo: 'Hrál sám za sebe.' };
+      $('meet-sub').textContent = !m.out ? 'Hlasy se neshodly na jednom robotovi.' : Object.hasOwn(text, m.outTeam) ? text[m.outTeam] : 'Jeho tým zůstává tajný.';
+    } else {
+      $('meet-title').textContent = m.victim ? 'Nalezena zhaslá lucerna' : 'Porada na Můstku';
+      $('meet-sub').textContent = m.victim
+        ? 'Ohlásil: ' + nameOf(m.by) + '. Zhasl: ' + nameOf(m.victim) + ' · ' + cfg.cleanText(m.room, 40)
+        : 'Na zvon zazvonil: ' + nameOf(m.by);
+    }
+    const lights = (id) => {
+      const got = el('span', 'got');
+      for (const [voter, target] of Object.entries(m.votes || {})) if (target === id) {
+        const who = S.roster.find((p) => p.id === voter), i = el('i');
+        if (!who) continue;
+        i.style.color = hex(cfg.LOOK.color[who.look.color][1]);
+        i.title = who.look.name;
+        got.append(i);
+      }
+      return got;
+    };
+    const rows = S.roster.map((p) => {
+      const on = alive.includes(p.id), row = el('div', 'vote' + (on ? '' : ' off')), lamp = el('span', 'lamp');
+      lamp.style.background = lamp.style.color = on ? hex(cfg.LOOK.color[p.look.color][1]) : '#41525e';
+      lamp.append(H9.icon(cfg.LOOK.mark[p.look.mark][1]));
+      const who = el('span', mates.includes(p.id) ? 'mate' : '', p.look.name + (p.id === S.you ? ' (ty)' : '') + (!on ? ' · mimo hru' : ''));
+      if (on && voted.includes(p.id)) who.append(H9.icon('check', 'voted'));
+      row.append(lamp, who);
+      if (canVote && on && p.id !== S.you) {
+        const a = el('button', 'btn', 'Podezírám'), v = el('button', 'btn', 'Hlas');
+        a.type = v.type = 'button';
+        a.disabled = !!m.accused;
+        a.onclick = () => { snd.click(); session.send({ t: 'accuse', id: p.id }); };
+        v.onclick = () => { snd.click(); session.send({ t: 'vote', id: p.id }); };
+        row.append(a, v);
+      }
+      if (m.done) row.append(lights(p.id));
+      return row;
+    });
+    if (m.done) {
+      const row = el('div', 'vote'), t = el('span', '', 'Pro nikoho');
+      t.style.gridColumn = '1 / -1';
+      row.append(t, lights(null));
+      rows.push(row);
+    }
+    $('meet-list').replaceChildren(...rows);
+    $('skip').hidden = !canVote;
+    drawLog($('meetchat').querySelector('.log'), m.log);
+  }
+
+  // =================== co jde zrovna udělat ===================
+  function useTarget() {
+    if (inLobby()) {
+      const s = Object.values(d.LOBBY).find((q) => near(me, q, 1.8));
+      if (!s) return null;
+      return {
+        text: s.id === 'launch' && !amHost() ? 'Přepnout připravenost' : s.name,
+        run: { wardrobe: openWardrobe, settings: openSettings, launch: go }[s.id],
+      };
+    }
+    if (!F) return null;
+    const work = (id, op) => session && session.send({ t: 'work', op, id });
+    const sab = F.sb && Object.hasOwn(d.FIXES, F.sb[0]) ? F.sb[0] : null;
+    if (sab && you().alive && near(me, d.FIXES[sab], 1.8)) return {
+      text: d.FIXES[sab].name,
+      run: () => { openFix = sab; work('fix', 'start'); mg.open('fix', d.FIXES[sab].name, () => { openFix = null; work('fix', 'done'); }); },
+    };
+    const fake = role().team !== 'crew';
+    const s = d.STATIONS.find((q) => near(me, q, 1.7) && (fake ? you().alive : you().tasks.includes(q.id) && !you().done.includes(q.id)));
+    if (s) return {
+      text: s.name + (fake ? ' (jen předstíráš)' : ''),
+      run: () => {
+        if (!fake) work(s.id, 'start');
+        mg.open(s.id, s.name, () => { if (!fake) work(s.id, 'done'); });
+      },
+    };
+    if (pod) return { text: 'Vystoupit z modulu', run: exitPod };
+    const mod = d.MODULES.find((q) => near(me, q, 1.8));
+    if (mod && !riding()) {
+      const wait = Math.ceil((podReady - performance.now()) / 1000);
+      return wait > 0 ? { text: 'Modul doplňuje kyslík: ' + wait + ' s', off: true } : { text: 'Nastoupit do pozorovacího modulu', run: () => enterPod(mod) };
+    }
+    if (you().alive && d.LIFT && me.level < 2 && Math.hypot(me.x - d.LIFT.x, me.z - d.LIFT.z) < 1.3) return { text: me.level ? 'Výtahem dolů' : 'Výtahem nahoru', run: () => act1('lift') };
+    if (you().alive && !gmode() && near(me, d.BELL, 1.9)) {
+      const off = !!F.sb || you().bells < 1;
+      return { text: F.sb ? 'Při sabotáži zvonit nejde' : off ? 'Zvonění už nemáš' : 'Zazvonit na poradu', off, run: () => act1('bell') };
+    }
+    return null;
+  }
+  const act1 = (a, extra) => session && session.send({ t: 'act', a, ...extra });
+  const bodyNear = () => you().alive && [...bodies.values()].some((b) => near(me, b.at, 3) && d.sees(me, b.at, 3));
+  const preyNear = (r = S.settings.killRange) => [...ents.values()].some((q) => !q.ghost && !list(you().mates, 3).includes(q.lookId)
+    && q.level === me.level && Math.hypot(q.x - me.x, q.z - me.z) < r);
+
+  // [ikona, název, klávesa, kdo to má, kdy to jde, co to udělá, které čekání z F.cd]
+  const ACTIONS = {
+    use: ['hand', 'Použít', 'E', () => true, () => { const u = useTarget(); return u && !u.off; }, () => { useTarget().run(); if (mg.isOpen) releaseMouse(); }],
+    report: ['megaphone', 'Nahlásit', 'R', () => you().alive && !gmode(), () => bodyNear(), () => act1('report')],
+    kill: ['bolt', 'Zhasnout', 'F', () => (isSab() || gmode() === 2) && you().alive,
+      () => F.cd[0] <= 0 && !(F.hd > 0) && (gmode() === 2 ? !!weapon() && preyNear(weapon().range) : preyNear()), () => act1('kill'), 0],
+    ability: ['sparkle', 'Schopnost', 'G', () => !!role().ability && you().alive, () => F.cd[1] <= 0, () => { act1('ability'); if (you().role === 'sonar' && !jammed()) openMap(); }, 1],
+    hatch: ['hatch', 'Průlez', 'C', () => isSab() && !gmode() && you().alive, () => !pod && (inVentNow() || (F.cd[2] <= 0 && d.HATCHES.some((h) => near(me, h, 1.5)))), () => act1('hatch'), 2],
+    sabotage: ['water', 'Sabotáž', 'Q', () => isSab() && !gmode() && you().alive, () => !F.sb && F.cd[3] <= 0, openSabMenu, 3],
+    map: ['map', 'Mapa', 'M', () => true, () => !jammed(), openMap],
+    torch: ['torch', 'Baterka', 'L', () => true, () => true, () => { torchOn = !torchOn; snd.click(); }],
+    scan: ['camera', 'Skenovat', 'P', () => true, () => !scan && !!(aimed || scanTarget()), startScan],
+  };
+  // ---------- skenování zvířat u oken ----------
+  const RULES = H9.catalog.RULES;
+  function scanTarget() {
+    if (!inGame() || !playing() || busy() || riding()) return null;
+    const v = sea.target(camera, me, !!pod);
+    if (!v) return null;
+    return (v.def.rare ? haul.photos >= RULES.photos_per_round : haul.scans >= RULES.scans_per_round) ? null : v;
+  }
+  function startScan() {
+    const v = scanTarget();
+    if (!v) return;
+    scan = { v, t: 0, lost: 0 };
+    snd.click();
+  }
+  function stepScan(dt) {
+    if (!scan) return;
+    const now = scanTarget();
+    if (now === scan.v) { scan.t += dt; scan.lost = 0; } else if ((scan.lost += dt) > 0.35) {
+      scan = null; $('scanbar').toggleAttribute('hidden', true); toast('Zvíře ti uteklo z hledáčku.', 'scan', 'bad'); snd.bad(); return;
+    }
+    const def = scan.v.def;
+    $('scanbar').toggleAttribute('hidden', false);
+    $('scanbar').classList.toggle('rare', !!def.rare);
+    $('scanbar').querySelector('.fg').style.strokeDashoffset = String(107 * (1 - Math.min(1, scan.t / def.hold)));
+    if (scan.t < def.hold) return;
+    if (def.rare) haul.photos++; else haul.scans++;
+    sea.done(scan.v);
+    scan = null;
+    $('scanbar').toggleAttribute('hidden', true);
+    snd.good();
+    if (def.rare) toast('Vzácná fotka: ' + def.name + '!', 'photo', 'gold');
+    else toast('Naskenováno: ' + def.name + ' (' + haul.scans + ' z ' + RULES.scans_per_round + ')', 'scan', 'good');
+  }
+  function act(name) {
+    const a = ACTIONS[name];
+    if (busy() || riding() || !F) return;
+    if (inLobby()) { if (name === 'use' && a[4]()) a[5](); return; }
+    // V průlezu a v modulu jde jen pár věcí
+    if (inVentNow() && !['hatch', 'map', 'torch', 'sabotage'].includes(name)) return;
+    if (pod && !['use', 'scan', 'map', 'torch'].includes(name)) return;
+    if (a[3]() && a[4]()) a[5]();
+  }
+  function buildActions() {
+    $('actions').replaceChildren();
+    for (const [name, a] of Object.entries(ACTIONS)) {
+      if (!a[3]()) continue;
+      const b = el('button');
+      b.type = 'button';
+      b.dataset.act = name;
+      b.append(H9.icon(name === 'ability' ? role().icon : a[0]), el('span'));
+      b.addEventListener('click', () => { act(name); b.blur(); });
+      $('actions').append(b);
+    }
+  }
+  function openSabMenu() {
+    releaseMouse();
+    $('sablist').replaceChildren(...[['lights', 'Vypnout světla'], ['flood', 'Zaplavit tunel'], ['noise', 'Rušit signál']].map(([type, label]) => {
+      const b = el('button', 'btn big', label);
+      b.type = 'button';
+      b.onclick = () => { $('sabmenu').hidden = true; act1('sab', { type }); };
+      return b;
+    }));
+    $('sabmenu').hidden = false;
+    $('sablist').firstChild.focus();
+  }
+  function openMap() {
+    releaseMouse();
+    $('map').hidden = false;
+    drawMap();
+  }
+  function drawMap() {
+    if (!inGame() || !F) return;
+    const c = $('mapcanvas'), g = c.getContext('2d'), k = 19, t = performance.now() / 1000;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    // Pozadí: hlubina s jemnou tečkovanou mřížkou
+    const bg = g.createLinearGradient(0, 0, 0, c.height);
+    bg.addColorStop(0, '#06304a'); bg.addColorStop(1, '#021622');
+    g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = 'rgba(127,232,255,.08)';
+    for (let y = 10; y < c.height; y += 18) for (let x = 10; x < c.width; x += 18) g.fillRect(x, y, 1.6, 1.6);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineCap = 'round';
+    const pill = (text, x, y, color, size = 13) => {
+      g.font = '700 ' + size + 'px "Segoe UI", sans-serif';
+      const w = g.measureText(text).width + 16, h = size + 9;
+      g.fillStyle = 'rgba(2,22,34,.82)'; g.strokeStyle = color; g.lineWidth = 1.5;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x - w / 2, y - h / 2, w, h, h / 2); else g.rect(x - w / 2, y - h / 2, w, h);
+      g.fill(); g.stroke();
+      g.fillStyle = '#f2fdff'; g.fillText(text, x, y + 0.5);
+    };
+    for (let L = 1; L >= 0; L--) {
+      const ox = L === 1 ? 25 : 645, oy = 56, mid = ox + (d.W * k) / 2;
+      const P = (p) => [ox + (p.x / 2 + d.W / 2) * k, oy + (p.z / 2 + d.D / 2) * k];
+      // Nadpis patra s linkami po stranách
+      g.font = '800 18px "Segoe UI", sans-serif'; g.fillStyle = '#e9fbff';
+      const title = L ? 'HORNÍ PATRO' : 'DOLNÍ PATRO', tw = g.measureText(title).width / 2 + 14;
+      g.fillText(title, mid, 26);
+      g.strokeStyle = 'rgba(127,232,255,.35)'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(ox + 10, 26); g.lineTo(mid - tw, 26); g.moveTo(mid + tw, 26); g.lineTo(ox + d.W * k - 10, 26); g.stroke();
+      // Podlaha po buňkách: místnosti v barvě, chodby tmavší, šachta jako voda
+      for (let z = 0; z < d.D; z++) for (let x = 0; x < d.W; x++) {
+        const id = d.cell(L, x, z);
+        if (!id) continue;
+        const a = d.byId[id], X = ox + x * k, Y = oy + z * k;
+        if (id === 'hole') {
+          g.fillStyle = '#0a4f6d'; g.fillRect(X, Y, k, k);
+          g.strokeStyle = 'rgba(150,235,255,.25)'; g.lineWidth = 1.2;
+          g.beginPath();
+          for (let i = 0; i <= k; i += 2) g.lineTo(X + i, Y + k / 2 + Math.sin(i * 0.5 + t * 2 + x) * 2);
+          g.stroke();
+          continue;
+        }
+        g.fillStyle = a.type === 'room' ? hex(a.color) + ((x + z) % 2 ? '40' : '4c') : a.type === 'ramp' ? '#1e5269' : a.type === 'lift' ? '#2d6680' : '#184459';
+        g.fillRect(X, Y, k, k);
+        if (a.type === 'ramp') {                               // šipky stoupání
+          g.strokeStyle = 'rgba(159,232,255,.35)'; g.lineWidth = 1.5;
+          const up = d.ramp(id).up, dx = up === 'e' ? 1 : up === 'w' ? -1 : 0, dz = up === 's' ? 1 : up === 'n' ? -1 : 0;   // směr stoupání
+          const cx = X + k / 2, cy = Y + k / 2, w = k / 2 - 5;
+          g.beginPath(); g.moveTo(cx - dx * 3 - dz * w, cy - dz * 3 - dx * w); g.lineTo(cx + dx * 3, cy + dz * 3); g.lineTo(cx - dx * 3 + dz * w, cy - dz * 3 + dx * w); g.stroke();
+        }
+      }
+      // Jemná záře uprostřed každé místnosti
+      for (const a of d.AREAS) if (a.level === L && a.type === 'room') {
+        const cx = ox + ((a.x0 + a.x1) / 2) * k, cy = oy + ((a.z0 + a.z1) / 2) * k, r = Math.max(a.x1 - a.x0, a.z1 - a.z0) * k * 0.6;
+        const rg = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+        rg.addColorStop(0, hex(a.color) + '30'); rg.addColorStop(1, hex(a.color) + '00');
+        g.fillStyle = rg;
+        for (let z = a.z0; z < a.z1; z++) for (let x = a.x0; x < a.x1; x++) if (d.cell(L, x, z) === a.id) g.fillRect(ox + x * k, oy + z * k, k, k);
+      }
+      // Stěny podle skutečných hran: plná stěna, okno, sklo, zábradlí, dveře
+      const lines = new Map();
+      const seg = (style, e) => { if (!lines.has(style)) lines.set(style, []); lines.get(style).push(e); };
+      for (const e of d.edges) {
+        if (e.L !== L) continue;
+        const info = d.byId[e.id] || {}, col = info.type === 'room' ? hex(info.color) : '#6cc3e0';
+        if (e.kind === 'open') { if (info.type === 'room' || (d.byId[e.a === e.id ? e.b : e.a] || {}).type === 'room') seg('door|' + col, e); continue; }
+        seg(e.kind + '|' + (e.kind === 'wall' || e.kind === 'window' ? col : ''), e);
+      }
+      for (const [style, list2] of lines) {
+        const [kind, col] = style.split('|');
+        g.save();
+        g.strokeStyle = kind === 'window' ? '#bff4ff' : kind === 'glass' ? '#5fe6ff' : kind === 'rail' ? 'rgba(220,245,255,.7)' : col;
+        g.lineWidth = kind === 'wall' ? 3.2 : kind === 'door' ? 5 : 2.2;
+        if (kind === 'window') g.setLineDash([5, 4]);
+        if (kind === 'rail') g.setLineDash([1.5, 4]);
+        if (kind === 'wall' || kind === 'glass') { g.shadowColor = kind === 'glass' ? '#5fe6ff' : col; g.shadowBlur = 7; }
+        if (kind === 'door') g.globalAlpha = 0.35;
+        g.beginPath();
+        for (const e of list2) {
+          let [x0, z0] = P({ x: e.x0, z: e.z0 }), [x1, z1] = P({ x: e.x1, z: e.z1 });
+          if (kind === 'door') { const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2; x0 = mx + (x0 - mx) * 0.55; x1 = mx + (x1 - mx) * 0.55; z0 = mz + (z0 - mz) * 0.55; z1 = mz + (z1 - mz) * 0.55; }
+          g.moveTo(x0, z0); g.lineTo(x1, z1);
+        }
+        g.stroke();
+        g.restore();
+      }
+      // Výtah: kroužek se šipkami
+      if (d.LIFT) {
+        const [x, y] = P({ x: d.LIFT.x, z: d.LIFT.z });
+        g.strokeStyle = '#e9fbff'; g.lineWidth = 1.6;
+        g.beginPath(); g.arc(x, y, 7, 0, 7); g.stroke();
+        g.beginPath(); g.moveTo(x - 3, y - 1); g.lineTo(x, y - 4); g.lineTo(x + 3, y - 1); g.moveTo(x - 3, y + 1); g.lineTo(x, y + 4); g.lineTo(x + 3, y + 1); g.stroke();
+      }
+      // Značky
+      if (isSab()) for (const h of d.HATCHES) if (h.level === L) {
+        const [x, y] = P(h), col = h.net === 'west' ? '#ff6b5c' : '#ff9e5c';
+        g.fillStyle = 'rgba(2,22,34,.9)'; g.strokeStyle = col; g.lineWidth = 2;
+        g.beginPath(); g.arc(x, y, 6.5, 0, 7); g.fill(); g.stroke();
+        g.beginPath(); g.moveTo(x - 3.5, y); g.lineTo(x + 3.5, y); g.moveTo(x, y - 3.5); g.lineTo(x, y + 3.5); g.stroke();
+      }
+      for (const m of d.MODULES) if (m.level === L) {
+        const [x, y] = P(m);
+        g.fillStyle = 'rgba(127,232,255,.18)'; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
+        g.strokeStyle = '#7fe8ff'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke();
+        g.fillStyle = '#7fe8ff'; g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill();
+      }
+      const fixAt = F.sb && d.FIXES[F.sb[0]];
+      if (fixAt && fixAt.level === L) {                      // místo opravy sabotáže
+        const [x, y] = P(fixAt), r = 8 + pulse * 6;
+        g.strokeStyle = 'rgba(255,90,74,' + (1 - pulse * 0.6) + ')'; g.lineWidth = 3;
+        g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke();
+        g.fillStyle = '#ff5a4a'; g.beginPath(); g.moveTo(x, y + 2); g.lineTo(x - 7, y - 10); g.lineTo(x + 7, y - 10); g.closePath(); g.fill();
+      }
+      for (const s of d.STATIONS) if (s.level === L && you().tasks.includes(s.id) && !you().done.includes(s.id)) {
+        const [x, y] = P(s), r = 6 + pulse * 1.5;
+        g.save(); g.shadowColor = '#ffc94d'; g.shadowBlur = 10;
+        g.fillStyle = '#ffc94d'; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill();
+        g.restore();
+        g.fillStyle = '#3a2a00'; g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill();
+      }
+      if (you().pearl && you().pearl.level === L) {
+        const [x, y] = P(you().pearl);
+        g.save(); g.shadowColor = '#fff'; g.shadowBlur = 14; g.fillStyle = '#f1f5ff';
+        g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.restore();
+      }
+      for (const it of list(F.it, 30)) if (Array.isArray(it) && Object.hasOwn(cfg.WEAPONS, it[1]) && it.slice(2, 5).every(num) && it[2] === L) {
+        const [x, y] = P({ x: it[3], z: it[4] }), w = cfg.WEAPONS[it[1]];   // jiskrový nástroj
+        g.save(); g.shadowColor = hex(w.color); g.shadowBlur = 10; g.fillStyle = hex(w.color);
+        g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.restore();
+        H9.drawIcon(g, w.icon, x, y, 13, '#03202f');
+      }
+      const rare = sea && haul.photos < RULES.photos_per_round ? sea.rare() : null;
+      if (rare && rare.L === L) {                            // vzácná ryba za oknem: zlatý foťák
+        const [x, y] = P({ x: rare.x, z: rare.z });
+        g.save(); g.shadowColor = '#ffc94d'; g.shadowBlur = 12; g.fillStyle = 'rgba(255,201,77,' + (0.35 + pulse * 0.4) + ')';
+        g.beginPath(); g.arc(x, y, 11 + pulse * 3, 0, 7); g.fill(); g.restore();
+        H9.drawIcon(g, 'photo', x, y, 16, '#3a2a00');
+      }
+      for (const p of list(F.pg, 30)) if (Array.isArray(p) && p.slice(0, 3).every(num) && typeof p[3] === 'string' && p[0] === L) {
+        const [x, y] = P({ x: p[1], z: p[2] }), r = 6 + ((t * 1.4) % 1) * 10;
+        if (!p[3]) {                                          // zhaslý robot: červený křížek
+          g.strokeStyle = '#ff5a4a'; g.lineWidth = 3;
+          g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke();
+          continue;
+        }
+        const who = S.roster.find((q) => q.id === p[3]), col = who ? hex(cfg.LOOK.color[who.look.color][1]) : '#39d0ff';
+        g.strokeStyle = 'rgba(57,208,255,' + (1 - ((t * 1.4) % 1)) + ')'; g.lineWidth = 2;
+        g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke();
+        g.fillStyle = col; g.strokeStyle = '#03202f'; g.lineWidth = 1.5;
+        g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fill(); g.stroke();
+      }
+      // Názvy místností ve štítcích
+      for (const a of d.AREAS) if (a.level === L && (a.type === 'room' || a.id === 'tunnel')) {
+        if (d.custom) {                                      // vlastní mapa: štítek doprostřed buněk místnosti
+          let sx = 0, sz = 0, n = 0;
+          for (let z = a.z0; z < a.z1; z++) for (let x = a.x0; x < a.x1; x++) if (d.cell(L, x, z) === a.id) { sx += x + 0.5; sz += z + 0.5; n++; }
+          if (n) pill(a.name, ox + (sx / n) * k, oy + (sz / n) * k, hex(a.color));
+          continue;
+        }
+        const tx = ox + ((a.x0 + a.x1) / 2) * k, ty = oy + (a.id === 'tunnel' ? a.z1 + 1.1 : a.id === 'bridge' ? a.z0 + 1.1 : a.z1 - 0.9) * k;
+        pill(a.name, tx, ty, hex(a.color));
+      }
+      // Ty: šipka ve směru pohledu
+      if (me.level === L) {
+        const [x, y] = P(me), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+        g.save();
+        g.fillStyle = 'rgba(141,255,176,' + (0.15 + pulse * 0.15) + ')';
+        g.beginPath(); g.arc(x, y, 13 + pulse * 3, 0, 7); g.fill();
+        g.shadowColor = '#8dffb0'; g.shadowBlur = 10;
+        g.fillStyle = '#8dffb0'; g.strokeStyle = '#03202f'; g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(x + fx * 11, y + fz * 11);
+        g.lineTo(x - fx * 6 + fz * 7, y - fz * 6 - fx * 7);
+        g.lineTo(x - fx * 2, y - fz * 2);
+        g.lineTo(x - fx * 6 - fz * 7, y - fz * 6 + fx * 7);
+        g.closePath(); g.fill(); g.stroke();
+        g.restore();
+      }
+    }
+    // Vysvětlivky dole
+    const legend = [['me', 'Ty'], ['task', 'Tvůj úkol'], ['mod', 'Pozorovací modul'], ['lift', 'Výtah'], ['door', 'Průchod'], ['win', 'Okno']];
+    if (isSab()) legend.splice(3, 0, ['hatch', 'Průlez']);
+    g.font = '600 13px "Segoe UI", sans-serif'; g.textAlign = 'left';
+    const widths = legend.map(([, s]) => g.measureText(s).width + 40), total = widths.reduce((a, b) => a + b, 0);
+    let lx = c.width / 2 - total / 2;
+    const ly = c.height - 20;
+    legend.forEach(([kind, label], i) => {
+      const x = lx + 9;
+      g.save();
+      if (kind === 'me') { g.fillStyle = '#8dffb0'; g.beginPath(); g.moveTo(x, ly - 7); g.lineTo(x + 6, ly + 6); g.lineTo(x, ly + 2); g.lineTo(x - 6, ly + 6); g.closePath(); g.fill(); }
+      if (kind === 'task') { g.fillStyle = '#ffc94d'; g.beginPath(); g.moveTo(x, ly - 6); g.lineTo(x + 6, ly); g.lineTo(x, ly + 6); g.lineTo(x - 6, ly); g.fill(); }
+      if (kind === 'mod') { g.strokeStyle = '#7fe8ff'; g.lineWidth = 2; g.beginPath(); g.arc(x, ly, 5.5, 0, 7); g.stroke(); }
+      if (kind === 'hatch') { g.strokeStyle = '#ff6b5c'; g.lineWidth = 2; g.beginPath(); g.arc(x, ly, 5.5, 0, 7); g.moveTo(x - 3, ly); g.lineTo(x + 3, ly); g.stroke(); }
+      if (kind === 'lift') { g.strokeStyle = '#e9fbff'; g.lineWidth = 1.6; g.beginPath(); g.arc(x, ly, 6, 0, 7); g.stroke(); }
+      if (kind === 'door') { g.strokeStyle = 'rgba(127,232,255,.5)'; g.lineWidth = 5; g.beginPath(); g.moveTo(x - 6, ly); g.lineTo(x + 6, ly); g.stroke(); }
+      if (kind === 'win') { g.strokeStyle = '#bff4ff'; g.lineWidth = 2.2; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(x - 8, ly); g.lineTo(x + 8, ly); g.stroke(); }
+      g.restore();
+      g.fillStyle = '#cfe9f2'; g.fillText(label, lx + 22, ly + 1);
+      lx += widths[i];
+    });
+  }
+
+  // Šipka k místu opravy při sabotáži. Vede po cestě (rampy, výtah), ne skrz zdi.
+  let guideT = 0, guideAim = null;
+  function drawGuide(sab) {
+    const g = $('fixguide'), fix = sab && inGame() ? d.FIXES[sab] : null;
+    world.setBeacon(fix || null);
+    const show = !!fix && !inVentNow() && !pod;
+    g.hidden = !show;
+    if (!show) { if (guideAim) { world.setTrail([]); guideAim = null; } return; }
+    const now = performance.now();
+    if (now > guideT || !guideAim) {
+      guideT = now + 400;
+      guideAim = null;
+      const path = d.findPath(me, fix);
+      if (path) for (const q of path) if (q.level !== me.level || Math.hypot(q.x - me.x, q.z - me.z) > 2.5) { guideAim = q; break; }
+      if (!guideAim) guideAim = { level: fix.level, x: fix.px, z: fix.pz };
+      // Šipky na podlaze po celé cestě, každé 1,6 m
+      const pts = [], pts0 = [{ level: me.level, x: me.x, z: me.z }, ...(path || [])];
+      let walked = 0, next = 1.2;                             // vzdálenost podél cesty
+      for (let i = 1; i < pts0.length && pts.length < 60; i++) {
+        const a = pts0[i - 1], b = pts0[i], len = Math.hypot(b.x - a.x, b.z - a.z);
+        const yaw2 = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+        for (; next < walked + len && pts.length < 60; next += 1.6) {
+          const k = (next - walked) / len, x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
+          if (b.level === fix.level && Math.hypot(x - fix.x, z - fix.z) < 0.8) break;
+          pts.push({ x, z, y: d.heightAt(a.level, x, z) + 0.05, yaw: yaw2 });
+        }
+        walked += len;
+      }
+      world.setTrail(pts);
+    }
+    const rel = Math.atan2(-(guideAim.x - me.x), -(guideAim.z - me.z)) - yaw;
+    g.firstElementChild.style.transform = 'rotate(' + (-rel).toFixed(3) + 'rad)';
+    const dist = Math.round(Math.hypot(fix.px - me.x, fix.pz - me.z));
+    const text = fix.level === me.level && dist <= 3 ? 'Tady to oprav' :
+      d.byId[fix.area].name + ' · ' + dist + ' m' + (fix.level === me.level ? '' : fix.level > me.level ? ' · nahoru' : ' · dolů');
+    const span = g.lastElementChild;
+    if (span.textContent !== text) span.textContent = text;
+    g.classList.toggle('here', dist <= 3 && fix.level === me.level);
+  }
+
+  // =================== HUD ===================
+  let taskSig = '';
+  // Horní řádek v módech: odpočet startu a zbývající čas
+  function modeLine() {
+    const mode = gmode();
+    if (!mode || !F || S.game.state !== 'play') return '';
+    const clock = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    const left = num(F.tl) ? clock(Math.max(0, Math.round(F.tl))) : '';
+    if (num(F.hd) && F.hd > 0) return mode === 1 ? (isSab() ? 'Vyrazíš za ' : 'Lovec vyrazí za ') + F.hd + ' s. Schovej se!' : 'Bitva začne za ' + F.hd + ' s. Běž pro nástroj!';
+    const w = mode === 2 && weapon();
+    return 'Zbývá ' + left + (mode === 2 ? ' · ' + (w ? w.name + ' (' + F.wp[1] + '×)' : 'bez nástroje') : '');
+  }
+  function drawTasks() {
+    if (!inGame()) return;
+    const y = you(), jam = jammed(), team = role().team, mode = gmode(), sig = JSON.stringify([jam, y, team, mode]);
+    if (sig === taskSig) return;
+    taskSig = sig;
+    const hunters = list(S.game.hunters, 4).filter((id) => typeof id === 'string').map(nameOf).join(', ');
+    const tasks = () => list(y.tasks, 10).map((id) => d.STATIONS.find((s) => s.id === id)).filter(Boolean)
+      .map((s) => [s.name, d.byId[s.area].name + (s.level ? ' · nahoře' : ' · dole'), y.done.includes(s.id)]);
+    const rows = mode === 2 ? [['Seber jiskrový nástroj', 'Leží po stanici, ukazuje je mapa (M)'], ['Zhasnutí: ' + (num(y.kills) ? y.kills : 0), 'Vyhraje poslední svítící robot']]
+      : mode === 1 && team === 'sab' ? [['Zhasni všechny schovávače', 'Než vyprší čas nebo opraví stanici'], ...list(y.mates, 3).map((id) => ['Parťák: ' + nameOf(id), ''])]
+      : mode === 1 ? [['Lovec: ' + hunters, 'Utíkej a plň úkoly'], ...(jam ? [] : tasks())]
+      : team === 'sab' ? [['Zůstaň nenápadný', 'U pultů předstírej práci'], ...list(y.mates, 3).map((id) => ['Parťák: ' + nameOf(id), ''])]
+      : team === 'solo' ? [['Perly: ' + y.pearls + ' z ' + S.settings.pearls, y.pearl ? 'Další najdeš na mapě' : 'Další se brzy objeví']]
+        : jam ? [['▒▒▒▒ rušeno ▒▒▒▒', 'Oprav signál v místnosti Sonar']]
+          : list(y.tasks, 10).map((id) => d.STATIONS.find((s) => s.id === id)).filter(Boolean)
+            .map((s) => [s.name, d.byId[s.area].name + (s.level ? ' · nahoře' : ' · dole'), y.done.includes(s.id)]);
+    $('tasks').querySelector('ul').replaceChildren(...rows.map(([text, sub, done]) => {
+      const li = el('li', done ? 'done' : '', text);
+      li.append(el('small', '', sub));
+      return li;
+    }));
+  }
+  // Nápověda dole uprostřed: klávesa, ikona a text. Přestaví se jen při změně.
+  function setPrompt(key, icon, text, kind) {
+    const p = $('prompt'), sig = [key, icon, text, kind].join('|');
+    if (p.dataset.sig === sig) return;
+    p.dataset.sig = sig;
+    p.className = kind || '';
+    if (!text) { p.replaceChildren(); return; }
+    p.replaceChildren(...(key ? [el('kbd', '', key)] : []), H9.icon(icon), el('span', '', text));
+  }
+  function updateHud() {
+    if (!S || !F) return;
+    const open = !busy() && !riding(), u = open ? useTarget() : null;
+    aimed = inGame() ? scanTarget() : null;
+    if (inVentNow()) setPrompt('C', 'hatch', 'Jsi v průlezu: vyber cíl klávesou 1–' + ventOptions().length + ', nebo vylez');
+    else if (pod && !scan && !aimed) setPrompt('E', 'bubble', 'Plav ke zvířatům a fot je. Vystoupit');
+    else if (u && !pod) setPrompt(u.off ? '' : 'E', u.off ? 'lock' : 'hand', u.text, u.off ? 'off' : '');
+    else if (open && inGame() && !gmode() && bodyNear()) setPrompt('R', 'megaphone', 'Nahlásit zhaslého robota', 'bad');
+    else if (scan) setPrompt('', scan.v.def.rare ? 'photo' : 'scan', (scan.v.def.rare ? 'Fotím: ' : 'Skenuji: ') + scan.v.def.name + ' – drž ho v hledáčku', scan.v.def.rare ? 'gold' : '');
+    else if (aimed) setPrompt('P', aimed.def.rare ? 'photo' : 'scan', (aimed.def.rare ? 'Vyfotit vzácnou rybu: ' : 'Skenovat: ') + aimed.def.name, aimed.def.rare ? 'gold' : '');
+    else setPrompt();
+    $('energy').firstElementChild.style.width = energy * 100 + '%';
+    $('energy').classList.toggle('full', energy >= 1);
+    if (inLobby()) {
+      $('count').textContent = F.count ? 'Ponor za ' + F.count : '';
+      if (amHost()) $('b-go').textContent = F.count ? 'Zrušit ponor' : 'Ponořit se!';
+      return;
+    }
+    drawTasks();
+    $('progress').firstElementChild.style.width = (num(F.pr) ? F.pr : 0) * 100 + '%';
+    const roomName = (d.byId[d.areaAt(me.level, me.x, me.z)] || { name: '' }).name, roomSig = roomName + haul.scans + haul.photos;
+    if ($('room').dataset.sig !== roomSig) {
+      $('room').dataset.sig = roomSig;
+      $('room').replaceChildren(el('span', '', roomName), H9.iconText('span', 'scan', haul.scans + '/' + RULES.scans_per_round, 'count'),
+        ...(haul.photos ? [H9.iconText('span', 'photo', String(haul.photos), 'count gold')] : []));
+    }
+    $('meet-time').textContent = S.game.state === 'meeting' && S.game.meeting && !S.game.meeting.done && num(F.ml) ? F.ml : '';
+    const sab = F.sb && Object.hasOwn(H9.SABOTAGE, F.sb[0]) ? F.sb[0] : null;
+    drawGuide(sab);
+    const timer = modeLine();
+    $('alert').hidden = !sab && !timer;
+    $('alert').classList.toggle('calm', !sab && !!timer);
+    if (!sab && timer) {
+      if ($('alert').dataset.text !== timer) {
+        $('alert').dataset.text = timer;
+        $('alert').replaceChildren(H9.icon(gmode() === 2 ? 'bolt' : 'clock'), el('span', '', timer));
+      }
+    } else if (sab) {
+      const text = H9.SABOTAGE[sab] + (sab === 'flood' ? ' · ' + Number(F.sb[1]) + ' s' : '') + (F.sb[2] ? ' · dron letí' : '');
+      if ($('alert').dataset.text !== text) {
+        $('alert').dataset.text = text;
+        $('alert').replaceChildren(H9.icon({ lights: 'bulb', flood: 'water', noise: 'noise' }[sab] || 'warn'), el('span', '', text));
+      }
+    }
+    for (const b of $('actions').children) {
+      const a = ACTIONS[b.dataset.act], on = !!a[4](), wait = a[6] === undefined ? 0 : F.cd[a[6]];
+      b.disabled = !on;
+      b.classList.toggle('hot', on && ['use', 'report', 'kill', 'hatch', 'ability', 'scan'].includes(b.dataset.act));
+      const label = b.dataset.act === 'hatch' && inVentNow() ? 'Vylézt' : b.dataset.act === 'ability' ? role().ability
+        : b.dataset.act === 'kill' && gmode() === 2 ? (weapon() ? weapon().name + ' ' + F.wp[1] + '×' : 'Bez nástroje') : a[1];
+      b.lastChild.textContent = wait > 0 && !inVentNow() ? Math.ceil(wait) + ' s' : label + ' [' + a[2] + ']';
+    }
+    drawVent();
+    drawPod();
+    const ink = !isSab() && you().alive && [...fxMeshes.values()].some((m) => m.userData.ink && near(me, m.userData, m.userData.r));
+    const v = $('vignette').classList;
+    v.toggle('danger', sab === 'flood');
+    v.toggle('dark', ink || (sab === 'lights' && !isSab() && you().alive));
+    v.toggle('vent', inVentNow());
+    v.toggle('pod', !!pod);
+  }
+  // ---------- průlez: kam dál ----------
+  function ventChanged() {
+    lastVent = F.vn;
+    if (!inVentNow()) { $('ventui').hidden = true; ventSig = ''; return; }
+    const h = d.HATCHES[F.vn], s = h.px < h.x ? 1 : -1;
+    yaw = s > 0 ? -Math.PI / 2 : Math.PI / 2;               // pohled z průlezu do místnosti
+    pitch = 0.05;
+    closeDialogs();
+    snd.clang(0.5);
+  }
+  function chooseVent(n) {
+    const to = ventOptions()[n - 1];
+    if (to !== undefined) { snd.click(); act1('vent', { to }); }
+  }
+  function drawVent() {
+    if (!inVentNow()) { $('ventui').hidden = true; return; }
+    const sig = F.vn + '|' + F.vt;
+    if (sig === ventSig) return;
+    ventSig = sig;
+    const h = d.HATCHES[F.vn];
+    $('ventui').hidden = false;
+    $('venthere').replaceChildren(H9.icon('hatch'), el('b', '', placeName(h)), el('small', '', 'Vzduch: ' + (num(F.vt) ? F.vt : 0) + ' s'));
+    $('ventlist').replaceChildren(...ventOptions().map((i, n) => {
+      const b = el('button', 'btn');
+      b.type = 'button';
+      b.append(el('kbd', '', String(n + 1)), el('span', '', placeName(d.HATCHES[i])));
+      b.onclick = () => { chooseVent(n + 1); b.blur(); };
+      return b;
+    }));
+  }
+  // ---------- pozorovací modul (jen u hráče, robot zůstává stát u dveří) ----------
+  function enterPod(m) {
+    const s = m.px < m.x ? 1 : -1;
+    pod = { m, x: m.px - s * 3.2, y: d.baseY(m.level) + 1.5, z: m.pz, o2: POD.oxygen };
+    yaw = s > 0 ? Math.PI / 2 : -Math.PI / 2;
+    pitch = 0;
+    snd.clang(0.6);
+    toast('Kyslík vydrží ' + POD.oxygen + ' s. Plav ke zvířatům a fot.', 'bubble');
+  }
+  function exitPod(why) {
+    if (!pod) return;
+    pod = null;
+    podReady = performance.now() + POD.refill * 1000;
+    $('podui').hidden = true;
+    snd.clang(0.6);
+    if (why) toast(why, 'bubble', 'bad');
+  }
+  function movePod(dt, f, s) {
+    pod.o2 -= dt;
+    if (pod.o2 <= 0) { exitPod('Došel kyslík, modul se vrátil.'); return; }
+    if (!playing() || !you().alive) { exitPod(); return; }
+    const cp = Math.cos(pitch), v = POD.speed * dt;
+    pod.x += (-Math.sin(yaw) * cp * f + Math.cos(yaw) * s) * v;
+    pod.z += (-Math.cos(yaw) * cp * f - Math.sin(yaw) * s) * v;
+    pod.y += Math.sin(pitch) * f * v;
+    // Venku: ne do stanice, ne daleko od doku, ne do dna
+    const X = d.W, Z = d.D, m = 1.4;
+    if (Math.abs(pod.x) < X + m && Math.abs(pod.z) < Z + m && pod.y < 11.5) {
+      const ox = X + m - Math.abs(pod.x), oz = Z + m - Math.abs(pod.z), oy = 11.5 - pod.y;
+      if (ox <= oz && ox <= oy) pod.x = Math.sign(pod.x || 1) * (X + m); else if (oz <= oy) pod.z = Math.sign(pod.z || 1) * (Z + m); else pod.y = 11.5;
+    }
+    pod.y = Math.max(-0.4, Math.min(16, pod.y));
+    const s0 = pod.m.px < pod.m.x ? 1 : -1, hx = pod.m.px - s0 * 3.2, hz = pod.m.pz, far = Math.hypot(pod.x - hx, pod.z - hz);
+    if (far > POD.range) { pod.x = hx + (pod.x - hx) * POD.range / far; pod.z = hz + (pod.z - hz) * POD.range / far; }
+  }
+  function drawPod() {
+    if (!pod) { $('podui').hidden = true; return; }
+    $('podui').hidden = false;
+    const k = Math.max(0, pod.o2 / POD.oxygen);
+    $('podui').querySelector('i').style.width = k * 100 + '%';
+    $('podui').classList.toggle('low', k < 0.3);
+    $('podui').querySelector('b').textContent = Math.ceil(Math.max(0, pod.o2)) + ' s';
+  }
+
+  // =================== pohyb, kamera, smyčka ===================
+  function movePlayer(dt) {
+    if (inVentNow()) return 0;                                 // v průlezu se nechodí
+    if (pod) {
+      const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - stick.y;
+      const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + stick.x;
+      if (!busy()) movePod(dt, Math.max(-1, Math.min(1, f)), Math.max(-1, Math.min(1, s)));
+      return 0;
+    }
+    if (riding() && d.LIFT) {
+      const k = Math.min(1, dt * 8);
+      me.x += (d.LIFT.x - me.x) * k;
+      me.z += (d.LIFT.z - me.z) * k;
+      if (num(F.lf[1])) me.y += (F.lf[1] - me.y) * Math.min(1, dt * 14);
+      return 0;
+    }
+    let speed = 0;
+    if (!busy() && !typing() && F) {
+      let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - stick.y;
+      let s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + stick.x;
+      const len = Math.hypot(f, s);
+      if (len > 0.08) {
+        if (len > 1) { f /= len; s /= len; }
+        const run = (keys.ShiftLeft || keys.ShiftRight) && !tired;
+        let v = (run ? RUN : WALK) * (inGame() ? S.settings.speed : 1);
+        if (F.sb && F.sb[0] === 'flood' && d.areaAt(me.level, me.x, me.z) === d.FLOOD_AREA) v *= 0.5;
+        // Po malých krocích, aby se při nízkém FPS neprošlo rohem
+        const n = Math.ceil((v * dt) / 0.2);
+        for (let i = 0; i < n; i++) {
+          const q = (v * dt) / n;
+          const [x, z] = d.collide(me.level, me.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * q, me.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * q, R);
+          if (!d.walkable(me.level, x, z) || d.trace(me.level, me.x, me.z, x, z, 0.15) < 0) break;
+          speed += Math.hypot(x - me.x, z - me.z) / dt;
+          me.x = x; me.z = z;
+          me.level = d.levelAt(me.level, x, z);
+        }
+        if (run && speed > 1) energy = Math.max(0, energy - dt / 4);
+        stepT -= dt * speed;
+        if (stepT <= 0) { stepT = 1.5; if (inLobby() || you().alive) snd.step(); }
+      }
+    }
+    if (energy <= 0) tired = true;
+    if (!(keys.ShiftLeft || keys.ShiftRight) || tired || !speed) energy = Math.min(1, energy + dt / 6);
+    if (energy > 0.35) tired = false;
+    me.y = d.heightAt(me.level, me.x, me.z);
+    return speed;
+  }
+  function sendPosition(now) {
+    if (!session || me.tp < 0 || riding() || !(playing() || inLobby()) || now - sendT < SEND_MS) return;
+    const m = { t: 'pos', tp: me.tp, x: +me.x.toFixed(3), z: +me.z.toFixed(3), yaw: +yaw.toFixed(2) };
+    const key = JSON.stringify(m);
+    if (key === lastSent) return;
+    lastSent = key;
+    sendT = now;
+    session.send(m);
+  }
+  function placeCamera() {
+    if (!$('wardrobe').hidden && own) {
+      // Šatník: kamera se dívá na vlastního robota zepředu
+      const wide = innerWidth > innerHeight, r = wide ? 3.4 : 5.2, side = wide ? 0.9 : 0;
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      camera.position.set(me.x + fx * r, me.y + 1.6, me.z + fz * r);
+      camera.lookAt(me.x - fz * side, me.y + (wide ? 1.15 : 0.2), me.z + fx * side);
+      return;
+    }
+    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    if (pod) { camera.position.set(pod.x, pod.y + Math.sin(performance.now() * 0.0012) * 0.06, pod.z); return; }
+    if (inVentNow()) {                                      // škvírou pootevřeného poklopu
+      const h = d.HATCHES[F.vn], s = h.px < h.x ? 1 : -1;
+      camera.position.set(h.px + s * 0.4, d.baseY(h.level) + 0.85, h.pz);
+      return;
+    }
+    camera.position.set(me.x, me.y + 1.55, me.z);
+    if (thirdPerson || inLobby()) {
+      let k = 0;                       // kamera couvá, dokud nenarazí na stěnu
+      const bx = Math.sin(yaw), bz = Math.cos(yaw);
+      while (k < 3 && !d.blocked(me.level, me.x + bx * (k + 0.2), me.z + bz * (k + 0.2), 0.12)) k += 0.2;
+      camera.position.x += bx * k;
+      camera.position.z += bz * k;
+      camera.position.y += 0.15 + k * 0.22;
+    }
+  }
+  function updateScene(dt, now) {
+    const speed = movePlayer(dt);
+    if (inGame()) {
+      if (playing()) roundT += dt;
+      sea.update(dt, roundT);
+      const rare = sea.rare();
+      if (rare && rare.v !== rareSeen && haul.photos < RULES.photos_per_round) {   // ohlásit vzácnou rybu
+        rareSeen = rare.v;
+        const room = (d.byId[rare.area] || { name: 'Stanice' }).name;
+        toast('U okna se objevila vzácná ryba ' + rare.def.name + '! Běž do místnosti ' + room + ', zamiř na ni a podrž P (Skenovat).', 'photo', 'gold');
+      }
+      stepScan(dt);
+    }
+    sendPosition(now);
+    myEmoteT -= dt;
+    if (own) {
+      own.group.visible = inLobby() || (thirdPerson && you().alive && !inVentNow() && !pod);
+      own.tag.visible = false;
+      own.group.position.set(me.x, me.y, me.z);
+      own.group.rotation.y = yaw;
+      own.animate(dt, speed, myEmoteT > 0 ? myEmote : 0);
+    }
+    const k = 1 - Math.exp(-dt * 12);
+    for (const q of ents.values()) {
+      const ox = q.x, oz = q.z;
+      if (Math.hypot(q.tx - q.x, q.ty - q.y, q.tz - q.z) > 4) { q.x = q.tx; q.y = q.ty; q.z = q.tz; } else {
+        q.x += (q.tx - q.x) * k; q.y += (q.ty - q.y) * k; q.z += (q.tz - q.z) * k;
+      }
+      q.yaw += Math.atan2(Math.sin(q.tyaw - q.yaw), Math.cos(q.tyaw - q.yaw)) * k;
+      q.speed += (Math.min(7, Math.hypot(q.x - ox, q.z - oz) / Math.max(dt, 0.001)) - q.speed) * Math.min(1, dt * 8);
+      q.model.group.position.set(q.x, q.y, q.z);
+      q.model.group.rotation.y = q.yaw;
+      q.model.animate(dt, q.speed < 0.15 ? 0 : q.speed, q.emote);
+    }
+    hudT -= dt;
+    if (hudT <= 0) {
+      hudT = 0.12;
+      for (const q of ents.values()) q.model.tag.visible = inLobby() || d.sees(me, q, 9);
+      updateHud();
+      if (!$('map').hidden) drawMap();
+    }
+    if (F && F.sb && F.sb[0] === 'flood') { alarmT -= dt; if (alarmT <= 0) { alarmT = 4; snd.alarm(); } }
+    for (const m of fxMeshes.values()) m.rotation.y += dt * 0.5;
+  }
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000 || 0.016);
+    adaptQuality(now - last);
+    last = now;
+    if (!innerWidth || !innerHeight) return;
+    if (S) { updateScene(dt, now); placeCamera(); } else {
+      const a = now * 0.00005 + 0.7;
+      camera.position.set(Math.cos(a) * 46, 15, Math.sin(a) * 40);
+      camera.lookAt(0, 4, 0);
+    }
+    mg.update(dt);
+    const game = inGame() && F, sab = game && F.sb ? F.sb[0] : null;
+    world.blackout = sab === 'lights';
+    const rise = sab === 'flood' && num(F.sb[1]) ? 0.25 + Math.max(0, 1 - F.sb[1] / S.settings.floodTime) * 1.1 : 0;
+    world.flood.visible = rise > 0;
+    if (rise) { world.flood.scale.y = rise; world.flood.position.y = world.floodBase + rise / 2 + 0.02; }
+    const spot = game && playing() && !jammed() && role().team === 'crew'
+      && d.STATIONS.find((q) => near(me, q, 5) && you().tasks.includes(q.id) && !you().done.includes(q.id));
+    marker.visible = !!spot;
+    if (spot) {
+      marker.position.set(spot.x, d.baseY(spot.level) + 0.06, spot.z);
+      marker.scale.setScalar(1 + Math.sin(now * 0.005) * 0.08);
+    }
+    const pr = game && you().pearl;
+    pearl.visible = !!pr && num(pr.x) && num(pr.z) && (pr.level === 0 || pr.level === 1);
+    if (pearl.visible) pearl.position.set(pr.x, d.heightAt(pr.level, pr.x, pr.z) + 0.7 + Math.sin(now * 0.003) * 0.12, pr.z);
+    trail.visible = now < trailUntil;
+    drawItems(game ? list(F.it, 30) : [], now);
+    torch.intensity = game && torchOn ? (sab === 'lights' ? 60 : 22) : 0;
+    world.update(dt, camera.position);
+    if (QUALITY[qLevel][1]) composer.render(); else renderer.render(scene, camera);
+  }
+  let last = 0;
+
+  // =================== ovládání ===================
+  function releaseMouse() {
+    for (const k in keys) keys[k] = false;
+    stick.x = stick.y = 0;
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+  function lockMouse() {
+    if (!window.matchMedia('(pointer: fine)').matches || !$('view').requestPointerLock) return;
+    try {
+      const p = $('view').requestPointerLock();
+      if (p && p.catch) p.catch(() => { /* bez zámku jde rozhlížet tažením */ });
+    } catch (e) { /* totéž */ }
+  }
+  function turnCamera(dx, dy, k) {
+    yaw -= dx * k;
+    pitch = Math.max(-1.35, Math.min(1.35, pitch - dy * k));
+  }
+  function bindControls() {
+    const codes = { KeyE: 'use', KeyR: 'report', KeyF: 'kill', KeyG: 'ability', KeyC: 'hatch', KeyQ: 'sabotage', KeyM: 'map', KeyL: 'torch', KeyP: 'scan' };
+    addEventListener('keydown', (e) => {
+      if (!S) return;
+      if (e.code === 'Escape') {
+        if (typing()) document.activeElement.blur();
+        closeDialogs();
+        return;
+      }
+      if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'KeyM' && !$('map').hidden) { $('map').hidden = true; return; }
+      if (busy()) return;
+      if (/^Arrow/.test(e.code)) e.preventDefault();
+      keys[e.code] = true;
+      if (e.repeat) return;
+      if (codes[e.code]) act(codes[e.code]);
+      else if (e.code === 'KeyV' && inGame()) thirdPerson = !thirdPerson;
+      else if (e.code === 'KeyN') { const off = snd.toggle(); toast(off ? 'Zvuk vypnutý' : 'Zvuk zapnutý', off ? 'mute' : 'sound'); }
+      else if (/^Digit[1-4]$/.test(e.code)) { if (inVentNow()) chooseVent(Number(e.code[5])); else if (e.code !== 'Digit4') emote(Number(e.code[5])); }
+      else if (e.code === 'Enter' && inLobby() && document.activeElement === document.body) {
+        e.preventDefault();
+        $('lobbychat').querySelector('input').focus();
+      }
+    });
+    addEventListener('keyup', (e) => { keys[e.code] = false; });
+    addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+    addEventListener('focusin', () => { if (typing()) for (const k in keys) keys[k] = false; });
+    addEventListener('beforeunload', (e) => { if (session && session.room && session.room.members.size > 1) e.preventDefault(); });
+
+    const view = $('view');
+    let drag = null;
+    view.addEventListener('pointerdown', (e) => {
+      if (!S) return;
+      snd.unlock();
+      if (typing()) document.activeElement.blur();
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      try { view.setPointerCapture(e.pointerId); } catch (err) { /* nevadí */ }
+    });
+    // V přípravně se myš nezamyká, aby šlo klikat na panely.
+    view.addEventListener('click', () => { if (playing() && !busy()) lockMouse(); });
+    view.addEventListener('pointermove', (e) => {
+      const dressing = !$('wardrobe').hidden;
+      if ((busy() && !dressing) || document.pointerLockElement || !drag || drag.id !== e.pointerId) return;
+      turnCamera(e.clientX - drag.x, dressing ? 0 : e.clientY - drag.y, 0.005);
+      drag.x = e.clientX; drag.y = e.clientY;
+    });
+    ['pointerup', 'pointercancel'].forEach((n) => view.addEventListener(n, () => { drag = null; }));
+    document.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === view && !busy()) turnCamera(e.movementX, e.movementY, 0.0022);
+    });
+
+    const pad = $('stick'), knob = pad.firstElementChild;
+    const setStick = (x, y) => {
+      const len = Math.max(1, Math.hypot(x, y));
+      stick.x = x / len; stick.y = y / len;
+      knob.style.transform = `translate(${stick.x * 38}px, ${stick.y * 38}px)`;
+    };
+    const padMove = (e) => {
+      const r = pad.getBoundingClientRect();
+      setStick((e.clientX - r.left - r.width / 2) / 50, (e.clientY - r.top - r.height / 2) / 50);
+    };
+    // Plocha dole vpravo: tažením se otáčí pohled (tam, kde dřív byla tlačítka)
+    const lp = $('lookpad');
+    let lookDrag = null;
+    lp.addEventListener('pointerdown', (e) => { lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { lp.setPointerCapture(e.pointerId); } catch (err) { /* nevadí */ } });
+    lp.addEventListener('pointermove', (e) => {
+      if (!lookDrag || lookDrag.id !== e.pointerId || busy()) return;
+      turnCamera(e.clientX - lookDrag.x, e.clientY - lookDrag.y, 0.007);
+      lookDrag.x = e.clientX; lookDrag.y = e.clientY;
+    });
+    ['pointerup', 'pointercancel'].forEach((n) => lp.addEventListener(n, () => { lookDrag = null; }));
+    let padId = null;
+    pad.addEventListener('pointerdown', (e) => { padId = e.pointerId; try { pad.setPointerCapture(padId); } catch (err) { /* nevadí */ } padMove(e); });
+    pad.addEventListener('pointermove', (e) => { if (e.pointerId === padId) padMove(e); });
+    ['pointerup', 'pointercancel'].forEach((n) => pad.addEventListener(n, () => { padId = null; setStick(0, 0); }));
+
+    document.querySelectorAll('[data-close]').forEach((b) => {
+      b.addEventListener('click', () => { if (b.dataset.close === 'task') { openFix = null; mg.close(); } else $(b.dataset.close).hidden = true; b.blur(); });
+    });
+    document.querySelectorAll('form.chat').forEach((f) => {
+      f.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const i = f.querySelector('input'), text = cfg.cleanText(i.value, 100);
+        if (text && session) session.send({ t: 'chat', text });
+        i.value = '';
+        if (inLobby()) i.blur();
+      });
+    });
+    document.querySelectorAll('[data-emote]').forEach((b) => b.addEventListener('click', () => { emote(Number(b.dataset.emote)); b.blur(); }));
+    const click = (id, fn) => $(id).addEventListener('click', () => { $(id).blur(); fn(); });
+    click('solo', () => connect(() => hostGame(false), ''));
+    click('create', () => connect(() => hostGame(true), 'Vytvářím místnost…'));
+    $('joinform').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const code = H9.net.cleanCode($('code').value);
+      if (code.length !== 6) { $('menumsg').textContent = 'Kód má 6 znaků.'; return; }
+      connect(() => joinGame(code), 'Připojuji se…');
+    });
+    click('b-wardrobe', openWardrobe);
+    click('b-settings', openSettings);
+    click('b-go', go);
+    click('b-leave', () => leave());
+    click('quit', () => leave());
+    click('copy', copyInvite);
+    click('b-invite', () => H9.account.openFriends());
+    click('again', () => { if (amHost()) { session.room.toLobby(); session.room.tick(0.3); } });
+    click('skip', () => session && session.send({ t: 'vote', id: null }));
+    click('randomlook', () => {
+      const change = {};
+      for (const key in cfg.LOOK) change[key] = Math.floor(Math.random() * cfg.LOOK[key].length);
+      saveLook(change);
+      look = wearable(look);
+      paintWardrobe();
+    });
+    $('wname').addEventListener('input', () => { saveName($('wname').value); $('name').value = look.name; });
+    // Hudba: zvuk smí začít až po první akci hráče (pravidlo prohlížečů)
+    for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => snd.unlock(), true);
+    $('music').checked = store.get('music') !== false;
+    H9.music.enabled($('music').checked);
+    $('music').addEventListener('change', (e) => { store.set('music', e.target.checked); H9.music.enabled(e.target.checked); });
+    H9.music.set('menu');
+    H9.music.start();
+    click('b-mod', openModBox);
+    click('b-maps', H9.maps.open);
+    click('b-lobbymap', H9.maps.open);
+    click('modclose', () => { $('modbox').hidden = true; });
+    click('modapply', applyMod);
+    click('modoff', modOff);
+    click('modexample', () => { $('modcode').value = H9.mods.EXAMPLE; modMsg('Příklad je vložený. Klikni na Aplikovat.'); });
+    $('zapped').addEventListener('click', hideZapped);
+    restoreMod();
+    // Pěkná grafika = začíná se září a zjednoduší se, jen když by se hra opravdu sekala.
+    // Vypnutá = začíná bez záře a kvalita se přizpůsobuje výkonu.
+    const setFancy = (on) => { fancy = on; qLevel = on ? 1 : 3; qTime = qFrames = qGood = qBad = 0; qWait = 5; resize(); };
+    $('quality').checked = store.get('quality') !== false;
+    setFancy($('quality').checked);
+    $('quality').addEventListener('change', (e) => { store.set('quality', e.target.checked); setFancy(e.target.checked); });
+    // Na malé nebo dotykové obrazovce by seznam úkolů zakryl joystick
+    if (window.matchMedia('(max-width: 700px), (pointer: coarse)').matches) $('tasks').open = false;
+  }
+
+  // =================== kvalita a start ===================
+  function resize() {
+    const w = innerWidth, h = innerHeight;
+    if (!w || !h) return;
+    const ratio = Math.min(devicePixelRatio || 1, QUALITY[qLevel][0]);
+    camera.aspect = w / h;
+    camera.fov = w < h ? 82 : 70;
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(ratio);
+    composer.setSize(w, h);
+    bloom.setSize(w * ratio / 2, h * ratio / 2);   // záře stačí v polovičním rozlišení
+    smooth.uniforms.resolution.value.set(1 / (w * ratio), 1 / (h * ratio));
+  }
+  // Každé 2 s změří plynulost a upraví kvalitu. Jedno zaškobrtnutí nic nemění, sníží se až
+  // po dvou špatných měřeních za sebou. Když je pak hra plynulá, kvalita se zkusí vrátit.
+  // Po každém dalším snížení se na to čeká dvakrát déle, aby obraz nepřeskakoval tam a zpátky.
+  function adaptQuality(ms) {
+    if (qLock || document.hidden || ms > 1000) { qTime = qFrames = 0; return; }
+    qTime += ms; qFrames++;
+    if (qTime < 2000) return;
+    const fps = qFrames * 1000 / qTime, best = fancy ? 1 : 3;
+    qTime = qFrames = 0;
+    qBad = fps < (fancy ? 28 : 34) ? qBad + 1 : 0;
+    qGood = fps > 54 ? qGood + 1 : 0;
+    if (qBad >= 2 && qLevel < QUALITY.length - 1) {
+      qLevel++; qBad = qGood = 0;
+      qWait = Math.min(60, qWait * 2);
+      resize();
+    } else if (qGood >= qWait && qLevel > best) {
+      qLevel--; qBad = qGood = 0;
+      resize();
+    }
+  }
+  // Připraví programy pro grafiku už v menu. Jinak se skládají až ve chvíli, kdy se věc poprvé
+  // objeví, a přípravna i začátek kola se zaseknou. Vzoroví roboti zůstanou v paměti, aby se
+  // programy nezahodily.
+  function warmUp() {
+    const samples = [[0, 0], [1, 2], [2, 8], [0, 10]].map(([pattern, hat]) => H9.makeRobot(T, { ...look, pattern, hat }));
+    const group = new T.Group();
+    samples.forEach((r) => group.add(r.group));
+    const build = (target) => {
+      renderer.setRenderTarget(target);                      // se září a bez ní jsou programy jiné
+      renderer.compile(scene, camera);
+      renderer.compile(group, camera, scene);
+      renderer.setRenderTarget(null);
+    };
+    build(composer.renderTarget1);
+    setTimeout(() => build(null), 300);
+    return samples;
+  }
+
+  H9.start = function (THREE, X) {
+    T = THREE;
+    H9.merge = X.mergeGeometries;
+    renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
+    // Kontrola programů grafiky brzdí načítání, hodí se jen při ladění
+    renderer.debug.checkShaderErrors = /[#&]shadery\b/.test(location.hash);
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    scene = new T.Scene();
+    scene.background = new T.Color(0x04293f);
+    scene.fog = new T.FogExp2(0x04293f, 0.0165);
+    camera = new T.PerspectiveCamera(70, 1, 0.08, 190);
+    scene.add(camera);
+    const pm = new T.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(new X.RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+    world = H9.buildWorld(T, scene);
+    sea = H9.buildSea(T, scene);
+    d.buildNav();
+
+    torch = new T.SpotLight(0xd8f7ff, 0, 24, 0.5, 0.65, 1.4);
+    torch.position.set(0.2, -0.15, 0);
+    torch.target.position.set(0, -0.1, -5);
+    camera.add(torch, torch.target);
+    const glow = (c) => new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(1.8) });
+    marker = new T.Mesh(new T.TorusGeometry(0.62, 0.035, 8, 40), glow(0xffc94d));
+    marker.rotation.x = Math.PI / 2;
+    pearl = new T.Mesh(new T.SphereGeometry(0.24, 18, 14), glow(0xe8f4ff));
+    trail = new T.InstancedMesh(new T.CircleGeometry(0.17, 10).rotateX(-Math.PI / 2), new T.MeshBasicMaterial(), 90);   // barvu má každá stopa svou
+    trail.frustumCulled = false;
+    trail.count = 0;
+    scene.add(marker, pearl, trail);
+    const gem = new T.OctahedronGeometry(0.28, 0);
+    for (const [k, w] of Object.entries(cfg.WEAPONS)) {
+      const m = new T.InstancedMesh(gem, glow(w.color), 12);
+      m.frustumCulled = false;
+      m.count = 0;
+      itemMesh[k] = m;
+      scene.add(m);
+    }
+
+    // Hrany vyhlazuje až poslední průchod (FXAA). Vyhlazování uvnitř záře (samples) stálo
+    // na Intel HD třetinu celého snímku.
+    const target = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType });
+    composer = new X.EffectComposer(renderer, target);
+    composer.addPass(new X.RenderPass(scene, camera));
+    bloom = new X.UnrealBloomPass(new T.Vector2(256, 256), 0.42, 0.55, 0.88);
+    composer.addPass(bloom);
+    composer.addPass(new X.OutputPass());
+    smooth = new X.ShaderPass(X.FXAAShader);
+    composer.addPass(smooth);
+    buildWardrobe();
+    buildSettings();
+    bindControls();
+    $('name').value = look.name === 'Robot' ? '' : look.name;
+    // Pozvánka: kód je za #, takže se neposílá na server
+    const invite = /[#&]room=([A-Za-z0-9]{6})/.exec(location.hash);
+    if (invite) $('code').value = invite[1].toUpperCase();
+    H9.account.start({
+      getLook: () => ({ ...look }),
+      // Vzhled z účtu se použije jen v menu, ne uprostřed hry.
+      applyLook(saved) {
+        if (session || connecting) return;
+        look = cfg.cleanLook(saved);
+        store.set('look', look);
+        $('name').value = look.name === 'Robot' ? '' : look.name;
+      },
+      // Přihlášený hráč s přezdívkou ji nemusí psát
+      setNick(n) {
+        nick = n || null;
+        $('namefield').hidden = !!nick;
+        $('playas').hidden = !nick;
+        $('playas').textContent = nick ? 'Hraješ jako ' + nick : '';
+        if (nick) $('name').value = nick;
+        $('wname').disabled = !!nick;
+        $('wname').title = nick ? 'Přezdívku změníš v Moje stanice → Účet' : '';
+      },
+      // Kód online místnosti, do které jde zvát (jen v přípravně online hry)
+      roomCode: () => (inLobby() && session && session.online ? H9.net.cleanCode(S.code) : ''),
+      // Pozvánka od kamaráda: připojit se, jen když hráč zrovna nehraje
+      joinCode(code) {
+        if (session || connecting) { toast('Nejdřív odejdi z místnosti, ve které jsi.', 'warn', 'bad'); return; }
+        $('code').value = H9.net.cleanCode(code);
+        $('joinform').requestSubmit();
+      },
+    });
+    addEventListener('resize', resize);
+    resize();
+    // Vlastní mapy: měnit je smí jen hráč v menu nebo hostitel v přípravně
+    H9.maps.start({
+      canChange: () => !connecting && (!session || (inLobby() && amHost())),
+      inMenu: () => !session && !connecting,
+      changed(def) { if (session && session.room) session.room.setMap(def); },
+      play: () => connect(() => hostGame(false), ''),
+    });
+    // Veřejné hry: seznam místností a připojení kliknutím
+    H9.rooms.start({
+      inMenu: () => !session && !connecting,
+      join(code) {
+        if (session || connecting) return;
+        $('code').value = H9.net.cleanCode(code);
+        $('joinform').requestSubmit();
+      },
+      toast: (text) => toast(text, 'friends', ''),
+    });
+    warm = warmUp();
+    renderer.setAnimationLoop(frame);
+    $('solo').textContent = 'Hrát s boty';
+    ['solo', 'create', 'join'].forEach((id) => { $(id).disabled = false; });
+
+    // Ladění a testy: jen s #debug v adrese
+    if (/[#&]debug\b/.test(location.hash)) {
+      H9.debug = {
+        me, ents, bodies, act, leave, scene, renderer, world, composer, bloom, get quality() { return qLevel; }, get sea() { return sea; }, get haul() { return haul; },
+        get S() { return S; }, get F() { return F; }, get room() { return session && session.room; }, get session() { return session; },
+        frame: (ms = 33) => frame(last + ms),
+        look(y, p) { yaw = y; pitch = p; },
+        third(v) { thirdPerson = v; },
+        lockQuality(level) { qLock = true; qLevel = level; resize(); },
+      };
+    }
+  };
+})();

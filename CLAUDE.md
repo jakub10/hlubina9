@@ -1,0 +1,235 @@
+# Hlubina 9 – pokyny pro Claude
+
+3D hra v prohlížeči na odhalování sabotéra, pro jednoho hráče i online.
+Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **česky**.
+
+## Nejdůležitější pravidla
+
+1. **Vlastní hra.** Nepřidávej mapy, postavy, názvy, grafiku ani zvuky z jiných her,
+   ani mírně upravené. Roboti mají lucernu místo hlavy a tři nohy.
+2. **O pravidlech rozhoduje jen hostitel** (`sim.js`, `room.js`). Klient posílá přání,
+   nikdy výsledek. Nová akce = kontrola v `Sim.input()` + test, že ji nejde zneužít.
+3. **Neposílej nic navíc.** `slow(id)` a `fast(id)` obsahují jen to, co daný hráč smí vědět.
+   Role, hlasy, zhaslé roboty a přeludy nesmí prozradit ani název pole nebo události.
+4. **Data ze sítě jsou nedůvěryhodná na obou stranách.** Používej `cleanText`, `cleanLook`
+   a `cleanSettings`, u čísel `Number.isFinite` a u klíčů z cizích dat `Object.hasOwn`.
+5. **Text od hráčů vypisuj jen přes `textContent`**, ne přes `innerHTML`.
+6. **Žádné smajlíky (emoji).** Všude se používají ikony z `icons.js`: v HTML `<i data-ic="jméno">`,
+   v kódu `H9.icon('jméno')` nebo `H9.iconText(...)`, na plátně `H9.drawIcon(...)`. Nová ikona =
+   řádek v `ICONS` (mřížka 24 × 24, části začínající `!` se vyplní).
+7. **Funkce hostitele** (`setSettings`, `launch`, `toLobby`, vyhození hráče)
+   nikdy nepřipojuj k `Room.message()`.
+
+## Soubory
+
+| Soubor | Co dělá | Prohlížeč | Node |
+|---|---|:-:|:-:|
+| `js/data.js` | mapa, kolize, viditelnost, hledání cest, důležitá místa | ✓ | ✓ |
+| `js/config.js` | role, nastavení, předvolby, vzhled, čištění dat, rozdání rolí | ✓ | ✓ |
+| `js/catalog.js` | **obsah na úpravy:** obchod, odměny za fotky, pravidla odměn, mořská zvířata | ✓ | ✓ |
+| `js/sim.js` | pravidla kola, boti, schopnosti, porady, pohledy hráčů | ✓ | ✓ |
+| `js/room.js` | hráči, přípravna, odpočet, rozesílání zpráv | ✓ | ✓ |
+| `js/mods.js` | okénko „+ Kód“: kód hráče běží v uzavřeném Web Workeru (bez sítě, úložiště a stránky), vrací jen popis módu a příkazy | ✓ | – |
+| `js/cloud-config.js` | adresa Supabase a **veřejný** klíč | ✓ | ✓ |
+| `js/cloud.js` | Supabase: účty (jen přes Kamosféru), statistiky, žebříček, spojovací kanál. `syncKamosfera` čte `hra_profil` z Kamosféry tokenem `provider_token` (jen v paměti) | ✓ | – |
+| `js/net.js` | WebRTC přes Supabase (nebo PeerJS), limity spojení. Když přímé spojení neprojde (není TURN), `relayLink` posílá zašifrované zprávy (`k: 'd'`) kanálem místnosti; `f`/`pos` se ředí. Test: `H9.forceRelay = true` u hráče před připojením | ✓ | – |
+| `js/account.js` | Moje stanice: účet, bubliny, obchod, sbírka, statistiky, žebříček | ✓ | – |
+| `js/editor.js` | vlastní mapy: editor na plátně, koncepty v prohlížeči, okno Mapy (zveřejněné mapy, hodnocení), `H9.maps` | ✓ | – |
+| `js/rooms.js` | Veřejné hry: okno se seznamem místností (`list_rooms`) a ohlašování veřejné místnosti hostitelem (`H9.rooms.beat` z časovače místnosti) | ✓ | – |
+| `js/world.js` | 3D stanice, přípravna, moře, světla | ✓ | – |
+| `js/sea.js` | zvířata u oken, míření na ně (skenování a fotky) | ✓ | – |
+| `js/music.js` | hudba z kalimby (syntéza, žádné nahrávky), nálady menu/lobby/game/meeting | ✓ | – |
+| `js/icons.js` | vlastní ikony (HTML i plátno), místo smajlíků | ✓ | – |
+| `js/robots.js` | 3D roboti a zvuky | ✓ | – |
+| `js/minigames.js` | minihry | ✓ | – |
+| `js/game.js` | ovládání, obrazovky, vykreslování | ✓ | – |
+| `tests/run.js` | testy pravidel, bezpečnosti, webu, databáze a celých zápasů | – | ✓ |
+| `supabase/migrations/*.sql` | tabulky, práva (RLS) a funkce, spouštějí se po pořadí | – | – |
+| `supabase/catalog.sql` | ceny a pravidla z `catalog.js` (vytváří nástroj, ručně neupravovat) | – | – |
+| `supabase/test-odmeny.sql` | zkouška odměn nanečisto (vše se vrátí zpět) | – | – |
+| `supabase/test-kamaradi.sql` | zkouška kamarádů a pozvánek nanečisto (spouští se za migrací 003) | – | – |
+| `supabase/test-mapy.sql` | zkouška zveřejnění a hodnocení map nanečisto (spouští se za migrací 004) | – | – |
+| `supabase/test-verejne-hry.sql` | zkouška seznamu veřejných her nanečisto (spouští se za migrací 005) | – | – |
+| `supabase/test-kamosfera.sql` | zkouška kámošů a bodů z Kamosféry nanečisto (spouští se za migrací 006) | – | – |
+| `tools/vercel-config.js` | vytvoří `vercel.json` s bezpečnostními hlavičkami | – | ✓ |
+| `tools/catalog-sql.js` | vytvoří `supabase/catalog.sql` z `catalog.js` | – | ✓ |
+| `tools/vykon.js` | změří výkon ve vlastním Chromu na pozadí: FPS, počet kreslení, záseky (`node tools/vykon.js [složka] [kam uložit obrázky]`) | – | ✓ |
+| `privacy.html` | zásady soukromí pro hráče | ✓ | – |
+| `img/okno-*.jpg` | rám vyskakovacích oken (z obrázků od uživatele). Úzká okna: `okno-hlava` (průzor a lampy), `okno-pata` (podlaha), `okno-vypln`, vyříznuté z `okno-top/bot/fill`. Široká `.card.wide`: `-siroke-*`. Okno má `min-height`, aby byla vidět hlava i pata. Styl je na konci `style.css` | ✓ | – |
+
+Skripty se načítají v pořadí z `index.html` a sdílejí objekt `window.H9`.
+`data.js`, `config.js`, `catalog.js`, `sim.js`, `room.js` a `cloud-config.js` **nesmí používat DOM, Three.js ani síť**,
+jinak přestanou fungovat testy.
+Není tu žádný build ani npm balíčky.
+
+**Proč nejsou `js/*.js` ES moduly:** přes `file://` by je prohlížeč nenačetl. Jediný modul
+je proto přímo v `index.html`.
+
+## Jak to spolu mluví
+
+```text
+game.js → session.send(zpráva) → [net.js] → Room.message(id) → Sim.input(id)
+game.js ← receive(zpráva)      ← [net.js] ← Room.send(id)    ← Sim.slow / fast / events
+```
+
+Sólo hra používá stejnou cestu, jen bez `net.js`. Nedělej pro ni zvláštní pravidla.
+
+- **Od hráče:** `hello` (jen při připojení), `pos`, `look`, `ready`, `emote`, `chat`,
+  `act`, `work`, `vote`, `accuse`.
+- **Od hostitele:** `s` = stav (při změně, nejvýš 4× za sekundu), `f` = pohyb (12× za sekundu),
+  `e` = událost, `no` = odmítnutí, `map` = vlastní mapa (jednou každému, ještě v přípravně; stav `s` nese jen `map: [otisk, název]`).
+- Při **nekompatibilní** změně zpráv zvyš `PROTOCOL` v `config.js`.
+- **Navázání spojení:** hráč pošle do kanálu `room-KÓD` zprávu `hi`, hostitel odpoví veřejným
+  klíčem (`key`) a pak si vymění zašifrovanou nabídku a odpověď (`offer`, `answer`, ECDH + AES-GCM).
+  Kdo zná kód, kanál čte, proto v něm nesmí být nic nezašifrovaného kromě klíčů.
+- **`tp`** je číslo polohy. Hostitel ho zvýší při každém přesunu nebo odmítnutém kroku.
+  Klient pak převezme polohu a staré zprávy `pos` přestanou platit. K přesunu proto používej
+  `Sim.place()`.
+
+**Úrovně mapy:** 0 = dolní patro, 1 = horní patro, 2 = přípravna, −1 = rampy (patří do
+pater 0 i 1). Výšku vždy zjišťuj přes `baseY()` nebo `heightAt()`, ne jako `level * 6`.
+
+## Jak něco přidat
+
+**Roli**
+1. Přidej ji do `ROLES`, `ROLE_KEYS` a `SETTINGS` v `config.js`.
+2. Přidej ji do příslušného seznamu v `dealRoles()`.
+3. Schopnost napiš v `Sim.ability()` a urči, kdy ji použijí boti.
+4. Když ji má být vidět, uprav `slow`/`fast`, kontrolu v `game.js` a vykreslení.
+5. Napiš test schopnosti **i toho, že neprozradí tajné informace**. Doplň PRD.
+
+**Herní módy:** `settings.mode` (0 Klasika, 1 Na schovávanou, 2 Jiskrová bitva), popisy v `MODES`, role mají `mode`
+(`cfg.roleMode`). V `sim.js` se mód čte z `this.mode`: módy 1 a 2 nemají porady, hlášení, zvon, sabotáže ani průlezy
+(`input` je zahodí, `startMeeting` nic neudělá). Nástroje bitvy jsou v `WEAPONS`, leží v `this.items`, klient je dostane
+v `fast().it`, vlastní nástroj v `wp`, zbývající čas v `tl` a odpočet startu v `hd`. Lovce znají všichni (`slow().hunters`).
+Nová role pro mód potřebuje i řádek v `finish_round` (nová migrace), jinak se výsledek nezapíše.
+
+**Vlastní módy hráčů (+ Kód):** `mods.js` spustí kód ve workeru, `cfg.cleanMod` z něj vezme jen jméno, základní mód,
+nastavení (v mezích `SETTINGS`), vlastní role (klíč `m_` + id) a seznam událostí. Platí jen u hostitele (`Room.setMod`), hosté
+vidí `S.mod` a `game.modRoles`. Události jdou přes `Sim.hook()`, příkazy z `runtime.drain()` ověřuje `Sim.modCommands()`.
+Nový příkaz = větev tam + test. Kola s módem se neukládají do statistik (`showEnd`). Kód nikdy nespouštěj mimo worker.
+
+**Vlastní mapy (editor):** `data.js` umí načíst jinou stanici: `d.load(def)` přepíše data **na místě** (`setup`), takže
+všechny moduly čtou aktuální mapu přes `d.X`. `null` = výchozí Hlubina 9, `d.mapKey` = otisk (`''` u výchozí). Formát v1:
+`rooms` (název, barva, místnost/chodba), `g` = dvě patra po 30×19 znacích (`ALPHA`), `ramps` (`up` = směr stoupání,
+otevřené jen na koncích), `lift`, `links` (průchod = celá stěna mezi dvěma místnostmi), `tasks`, `fixes`, `hatches`, `mods`,
+`bell`, `start`. **Nic z cizí mapy nepoužívej bez `d.cleanMap`.** `d.checkMap` vrací seznam problémů (dosažitelnost,
+pulty u zdi…). Hostitel: `Room.setMap` (jen v přípravně), `startNow` volá `d.load`. Host: `onMap` v `game.js` mapu uloží
+podle otisku a `useMap` ji načte při startu kola. 3D: `world.loadMap()` postaví vlastní mapu do `groups.custom`
+(výchozí stanice je v `groups.base` a schová se), `sea.loadMap()` přepočítá okna. Kola na vlastní mapě se neukládají.
+Zveřejnění a hodnocení: migrace `004_mapy.sql` (jen funkce, tabulky jsou zavřené), v `cloud.js` `maps`, `getMap`,
+`publishMap`, `rateMap`, `deleteMap`.
+
+**Nastavení:** stačí řádek v `SETTINGS`, ovládání se vytvoří samo. Hodnotu čti
+z `this.cfg`. Hodnoty ano/ne se teď vypisují zvlášť podle klíče `reveal` v `paintSettings()`.
+
+**Vzhled:** nové možnosti přidávej **na konec** seznamu v `config.js`. Ukládá se jejich
+pořadí, takže by se jinak hráčům změnil robot. Pak uprav `robots.js`.
+
+**Kosmetika do obchodu nebo za fotky** (nejčastější aktualizace)
+1. Vzhled na konec seznamu v `config.js` a nakreslit v `robots.js` (viz výše).
+2. Řádek do `SHOP` (bubliny + skeny) nebo `REWARDS` (počet fotek) v `catalog.js`.
+3. `node tools/catalog-sql.js` a výsledný `supabase/catalog.sql` spustit v SQL editoru Supabase.
+4. `node tests/run.js` hlídá, že věc existuje, má cenu a databáze ji zná.
+
+**Ceny a odměny:** jen v `catalog.js` (`RULES`, `SHOP`, `REWARDS`), pak krok 3 výše.
+Databáze čte pravidla z tabulky `game_rules`, takže se nemusí měnit žádná funkce.
+
+**Mořské zvíře:** řádek v `CREATURES` (`catalog.js`) a funkce se stejným `shape` v `SHAPES`
+(`sea.js`). Vzácná zvířata (`rare: true`) jsou na fotky, ostatní na skeny.
+
+**Změna databáze:** nový soubor `supabase/migrations/00X_nazev.sql`, nikdy neměň starý.
+Nejdřív ho vyzkoušej nanečisto (migrace + test v jednom dotazu, test končí chybou, takže se vše
+vrátí, viz `test-odmeny.sql`), pak ho spusť doopravdy a zkontroluj poradce bezpečnosti.
+
+**Úkol:** přidej místo do `STATIONS`, překážku v `data.js`, předmět ve `world.js`
+a minihru se **stejným `id`** v `minigames.js`. Nesmí jít dohrát rychleji než `MIN_TASK`
+v `sim.js`.
+
+**Tvar místnosti:** obdélník v `AREAS` a vyříznuté buňky v `CUTS` (`data.js`). Výřez nesmí
+zasáhnout úkol, průlez, modul ani průchod. Podlaha, zdi i mapa se podle něj řídí samy, hlídá to test map.
+
+**Vybavení místností:** sekce „doplňky“ ve `world.js` (`screen`, `crate`, potrubí podél stěn). Obrazovky
+dávej jen na plné stěny: venkovní stěna je plná jen tam, kde je souřadnice dělitelná 4, jinde je okno.
+Každý předmět, do kterého by se dalo vejít, potřebuje překážku `solid`/`round` na konci `data.js`.
+Pulty úkolů a oprav: `CONSOLES` ve `world.js`, každý podle `id` jinak (nový úkol = nová funkce tam).
+Při sabotáži ukazuje cestu k opravě `drawGuide` v `game.js` (šipka nahoře), `world.setTrail` (šipky na podlaze
+po cestě z `d.findPath`) a `world.setBeacon` (šipka přes zdi). Rostliny: `plant` a `potted` ve `world.js`.
+Mapu kreslí `drawMap` v `game.js` podle `d.edges` (stěna, okno, sklo, zábradlí, průchod).
+
+**Průlezy:** `HATCHES` mají `net` (síť). Sabotér vleze dovnitř (`hatch`), přeleze jen ve své síti
+(`act` `vent` s `to`) a vyleze (`hatch`). Uvnitř ho nikdo nevidí, nejvýš `VENT_MAX` s. Kdo na průlez
+dohlédne, dostane ho v `fast().ha` a poklop se mu pootevře (`world.setVents`).
+
+**Pozorovací moduly:** `MODULES` v `data.js`, nastavení `POD` v `catalog.js`. Běží jen u hráče
+(robot stojí u dveří a dá se zhasnout). Ve vodě jde skenovat bez okna (`sea.target(..., true)`).
+
+**Předmět na mapě:** když má bránit v chůzi, potřebuje 3D tvar ve `world.js`
+**i** překážku v `data.js`. Díly přidávej přes `add()` a předtím nastav správnou `zone`.
+
+## Testy
+
+Ve složce `hlubina9`:
+
+```powershell
+node tests/run.js
+```
+
+- Spusť je po každé změně prvních čtyř souborů. Když test selže, nejdřív zjisti, jestli je
+  chyba ve hře, nebo v testu. Kontrolu neoslabuj jen proto, aby prošel.
+- Testy vypisují i počty výher. Výsledek 20 zápasů hodně kolísá, proto vyvážení porovnávej
+  aspoň na 30 zápasech a nezapomeň, že lidé hrají jinak než boti.
+- `game.js`, `net.js`, `world.js`, `robots.js` a minihry testy nekontrolují. Vyzkoušej je
+  v prohlížeči přes místní server: přípravnu, šatník, nastavení, kolo, poradu, konec a návrat.
+- Online změny zkus ve dvou kartách včetně špatného kódu a odchodu hosta i hostitele.
+- `index.html#debug` zpřístupní `H9.debug` a `H9.debugAccount(profil, věci)` (falešné přihlášení
+  jen pro zkoušení vzhledu, nic nepošle do databáze). Bez `#debug` je nezveřejňuj.
+
+## Supabase a Vercel
+
+- **Do hry patří jen `sb_publishable_…` klíč.** Tajný klíč nikdy nedávej do souborů ani do chatu.
+  Data chrání jen práva v `supabase/schema.sql`. Novou tabulku vždy založ s RLS a výslovnými `grant`.
+- Změny databáze napiš do `schema.sql` (nebo nové migrace) a zkontroluj je přes poradce bezpečnosti.
+- Po změně skriptů v `index.html`, adres knihoven nebo adresy Supabase spusť
+  `node tools/vercel-config.js`. Jinak prohlížeč skript zablokuje a test selže.
+- Výsledky kol, skeny a fotky posílá klient. **Statistiky ani sbírka nejsou důkaz.** Databáze
+  odměny počítá sama (`finish_round`), omezuje je na kolo i na den a nákupy ověřuje (`buy_item`).
+  Bubliny, skeny a fotky smí měnit jen tyto funkce, hráč nemá právo na ty sloupce.
+- Zamčenou kosmetiku hlídá jen klient (`catalog.allowedLook`). Upravený klient by ji mohl nosit.
+- Na Vercel jde jen to, co nepokrývá `.vercelignore`. Zveřejnění vždy potvrzuje uživatel.
+- **Kde co je:** web https://hlubina9.vercel.app (Vercel, projekt `kamosfera/hlubina9`),
+  Supabase projekt `hqticlaxgxcffqtxafzo` v organizaci „Hlubina 9“ (EU, Irsko).
+  Veřejné kanály Realtime jsou vypnuté, Site URL je adresa webu.
+- **Nahrání nové verze** (ve složce `hlubina9`, po testech a se souhlasem uživatele):
+  `npx --yes vercel@68.2.0 deploy --prod --yes`
+
+**Přihlášení přes Kamosféru:** Kamosféra (Supabase projekt `zwgvspvgtfpjoolvvfxc`, kód v `C:\dev\kamosfera\kamosfera-main`) je OAuth 2.1 server. Hra je u ní zaregistrovaná jako klient a v Supabase hry je poskytovatel `custom:kamosfera` (tajný klíč klienta je jen v nastavení Supabase, nikdy v souborech). Token hry smí v Kamosféře jen do `hra_profil()` (přezdívka, body, kámoši), hlídá to migrace Kamosféry `20261210100000_prihlaseni_pro_hry.sql`. Veřejné údaje Kamosféry jsou v `cloud-config.js` (`kamosfera`), CSP je přidává `tools/vercel-config.js`.
+
+## Na co si dát pozor
+
+- **Skrytá karta zpomalí vykreslování**, takže se v ní nedá měřit FPS. Časovač místnosti
+  proto běží ve Web Workeru a nesmí záviset na `requestAnimationFrame`.
+- **Výkon:** cílem je i Intel HD. Pomáhá málo vykreslovacích volání (`InstancedMesh`,
+  spojené díly), levné materiály a nejvýš 4 bodová světla. Nejdražší je záře (bloom).
+  Před změnou grafiky i po ní spusť `node tools/vykon.js` (a totéž na záloze, střídavě, protože jiné
+  programy a karty Chromu měření zkreslí). Jak je to udělané:
+  - hrany se při záři vyhlazují až nakonec (FXAA), ne přes `samples` (na Intel HD stálo 15 ms na snímek),
+  - stěny a podlahy se nejdřív kreslí jen do hloubky (`depthOnly` ve `flush()`),
+  - díly se stejným materiálem spojuje `H9.mergeByMat` (`world.js`), díl s vlastním pohybem označ `userData.wave`,
+  - materiály robotů se stejným vzhledem jsou společné (`sharedMat`), **neměň je a neuvolňuj**,
+  - `warmUp()` v `game.js` připraví programy grafiky už v menu. Nový druh materiálu dej i do jeho vzorků,
+  - `adaptQuality` sníží kvalitu po dvou špatných měřeních (i při pěkné grafice) a po klidné chvíli ji vrací,
+  - chyby v shaderech se hlásí jen s `#shadery` v adrese (kontrola brzdí start).
+- **Uvolňuj paměť:** co vznikne během hry, musí mít `dispose()`. Díly v `sharedParts()`
+  jsou společné, ty neuvolňuj.
+- **PeerJS a supabase-js:** při změně verze změň URL i SRI a vytvoř znovu `vercel.json`. Spojení musí zůstat `serialization: 'json'`
+  a zprávy pod 16 kB.
+- **Hudba:** `H9.music.set(nálada)` v `game.js`. Melodie skládá `music.js` z vlastních motivů
+  (`MOTIFS`) v pentatonice. Žádné cizí skladby ani nahrávky. Zvuk začne až po první akci hráče.
+- **Oznámení:** `toast(text, ikona, druh)` v `game.js`, druh `''`, `'good'`, `'bad'` nebo `'gold'`.
+  Zprávy z místnosti (`Sim.say`) dostanou ikonu podle tabulky `SAYS`.
+- **Soukromí:** nepřidávej analytiku ani další sběr dat. Co se ukládá, musí odpovídat `privacy.html`.
+  Na zveřejnění hry a změny v Supabase se vždy zeptej.
+- Složka je v gitu (větev `main`). Po každém kroku, který funguje, udělej commit s jasnou anglickou zprávou.
+  Hotová videa (`serial/vystup`) v gitu nejsou, jsou moc velká. Původní hru mimo `hlubina9/`
+  měň jen tehdy, když o to uživatel požádá.

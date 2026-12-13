@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Soukromí – Hlubina 9</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="doc">
+  <main>
+    <p><a href="./">← Zpět do hry</a></p>
+    <h1>Soukromí</h1>
+    <p>Hlubina 9 je nekomerční hra pro kamarády. Hrát jde <b>i bez účtu</b>. Hra nemá reklamy ani sledování návštěvnosti.</p>
+
+    <h2>Co se ukládá, když máš účet</h2>
+    <ul>
+      <li><b>Přihlášení přes Kamosféru:</b> hra se přihlašuje jen přes <a href="https://kamosfera.online">Kamosféru</a>. Hra si uloží identifikátor tvého účtu v Kamosféře, ne e-mail, jméno ani heslo. Starší účty z doby, kdy šlo přihlášení e-mailem, mají uložený i e-mail.</li>
+      <li><b>Z Kamosféry</b> (až po tom, co to v Kamosféře povolíš): tvoji přezdívku a body z Kamosféry (jen na ukázku, ve hře se za ně nic nekupuje) a seznam identifikátorů tvých kámošů z Kamosféry. Kámoš z Kamosféry se stane kamarádem ve hře, jen když hraje taky a povolil to i on. Přístup hry zrušíš v Kamosféře v <b>Nastavení → Hry s přístupem</b>.</li>
+      <li><b>Přezdívka a vzhled robota.</b></li>
+      <li><b>Výsledky kol:</b> role, tým, výhra nebo prohra, jestli šlo o online kolo, počet skenů a fotek a čas. Do statistik a žebříčku se počítají jen online kola aspoň se dvěma lidmi.</li>
+      <li><b>Sbírka:</b> počet bublin, skenů a fotek a kosmetika, kterou máš.</li>
+      <li><b>Kamarádi:</b> komu jsi poslal žádost o kamarádství, kdo ji poslal tobě a jestli ji přijal. Pozvánky do hry (kdo koho pozval a kód místnosti) se smažou nejpozději po 10 minutách od chvíle, kdy se pozvaný podívá do menu, nebo když kamarádství zrušíš.</li>
+      <li><b>Zveřejněné mapy:</b> mapa z editoru (její název, názvy místností a rozložení), kdo ji zveřejnil a kdy, a kdo jak mapu ohodnotil.</li>
+      <li><b>Veřejné hry:</b> když hostuješ místnost nastavenou jako veřejnou, její kód, počet hráčů, nejvyšší počet hráčů, počet sabotérů, herní mód, název mapy a jestli se zrovna hraje. Záznam se smaže, když místnost zavřeš nebo přepneš na soukromou, jinak nejpozději 2 minuty poté, co se přestane ozývat.</li>
+    </ul>
+    <p><b>Veřejnou hru zapneš jen sám</b> (v nastavení místnosti, výchozí je soukromá). V seznamu Veřejné hry ji pak uvidí všichni, i bez účtu, a s ní <b>tvoji přezdívku jako zakladatele</b>. Jména ostatních hráčů v místnosti se do seznamu neposílají. Kdo místnost v seznamu vidí, může se do ní připojit.</p>
+    <p><b>Mapu zveřejníš jen sám.</b> Zveřejněnou mapu, její názvy a <b>tvoji přezdívku jako autora</b> uvidí všichni, i bez účtu. U mapy se ukáže jen průměr hodnocení a počet hlasů, ne kdo jak hodnotil. Svoji mapu můžeš kdykoli smazat (Mapy → Moje zveřejněné) a zmizí i její hodnocení. Nezveřejněné koncepty si pamatuje jen tvůj prohlížeč.</p>
+    <p>Kdo zná tvoji přezdívku, může ti poslat žádost o kamarádství. Tvoji přezdívku a vzhled robota uvidí jen ten, komu jsi žádost poslal, kdo ji poslal tobě, a tví kamarádi. Žádost můžeš odmítnout a kamaráda kdykoli odebrat.</p>
+    <p>V <b>žebříčku</b> se tvoje přezdívka a počty her a výher ukážou všem, jen když to v účtu zapneš. Kdykoli to můžeš vypnout. E-mail v žebříčku nikdy není.</p>
+    <p>Chat se do databáze neukládá. Přezdívku, vzhled, nastavení a kód vlastního módu (+ Kód) si pamatuje jen tvůj prohlížeč. Když se přihlásíš, uloží si také přihlášení.</p>
+
+    <h2>Kdo hře pomáhá fungovat</h2>
+    <ul>
+      <li><b>Supabase</b> ukládá účty a výsledky a pomáhá hráčům se spojit. Databáze je v EU.</li>
+      <li><b>Kamosféra</b> (kamosfera.online) tě přihlásí a hře na tvé svolení řekne přezdívku, body a kámoše.</li>
+      <li><b>Vercel</b> zobrazuje web a <b>unpkg</b> dodává knihovny hry.</li>
+      <li><b>Google a Cloudflare</b> (servery STUN) pomáhají najít cestu pro přímé spojení hráčů.</li>
+    </ul>
+    <p>Tyhle služby při spojení uvidí tvoji IP adresu a můžou ji mít v technických záznamech. Některé můžou údaje zpracovávat i mimo EU.</p>
+    <p>Při online hře jde spojení <b>přímo mezi tebou a hostitelem</b>, takže můžete navzájem zjistit svoje IP adresy. Hraj jen s lidmi, které znáš.</p>
+    <p>Když přímé spojení síť zablokuje, pojede hra záložní cestou přes Supabase. Zprávy hry jsou přitom zašifrované, takže je Supabase ani ostatní nepřečtou.</p>
+
+    <h2>Smazání a tvoje práva</h2>
+    <p>Účet smažeš ve hře přes <b>Moje stanice → Účet → Smazat účet</b>. Z databáze hry hned zmizí i profil, výsledky, sbírka, údaje z Kamosféry, místo v žebříčku, zveřejněné mapy a tvoje hodnocení map. Technické záznamy a zálohy služeb se mažou podle jejich pravidel. Jinak údaje zůstanou uložené, dokud účet nesmažeš.</p>
+    <p>Údaje účtu zpracováváme proto, aby fungoval. Přezdívku v žebříčku, u map a u veřejných her zveřejňujeme jen s tvým souhlasem (zapnutím žebříčku, zveřejněním mapy nebo veřejné hry). Můžeš chtít svoje údaje vidět, opravit nebo smazat. S otázkami se obrať na člověka, který ti poslal odkaz na hru. Stížnost můžeš podat u Úřadu pro ochranu osobních údajů.</p>
+
+    <h2>Věk</h2>
+    <p>Účet si můžeš založit, pokud je ti aspoň 15 let. Mladší potřebují souhlas rodičů. Jako přezdívku nepoužívej celé jméno.</p>
+  </main>
+</body>
+</html>

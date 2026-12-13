@@ -1,0 +1,38 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": null,
+  "installCommand": null,
+  "outputDirectory": ".",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; script-src 'self' https://unpkg.com/peerjs@1.5.4/ https://unpkg.com/@supabase/supabase-js@2.120.0/ https://unpkg.com/three@0.160.0/ 'sha256-R5C2n+1XHtvWLK74HDZiwSBU0BNY1zayUaIBBWb6i0w=' 'sha256-4+2L04M10jZGTLXmKdITVx2U/jXHYAa7VTLxntyE/9w='; connect-src 'self' https://hqticlaxgxcffqtxafzo.supabase.co wss://hqticlaxgxcffqtxafzo.supabase.co https://zwgvspvgtfpjoolvvfxc.supabase.co; style-src 'self'; img-src 'self' data: blob:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=()"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
+  ]
+}

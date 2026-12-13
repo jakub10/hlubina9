@@ -1,0 +1,12 @@
+# Nastavení Vercelu a tajné klíče
+.vercel
+.env*
+
+# Hotová videa seriálu: jsou moc velká (GitHub bere soubory jen do 100 MB).
+# Dají se znovu vyrobit ze složky serial.
+serial/vystup
+
+# Knihovny a pomocné soubory
+node_modules
+Claude outputs
+*.log
