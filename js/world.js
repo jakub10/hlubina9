@@ -1288,7 +1288,7 @@
         const t = time.value;
         power += ((world.blackout ? 0.04 : 1) - power) * Math.min(1, dt * 5);
         M.glow.color.setScalar(power);
-        hemi.intensity = (0.34 + 0.58 * power) * bright;                // 0.34 = výpadek proudu, ať není větší tma než dřív
+        hemi.intensity = (0.62 + 0.3 * power) * bright;                 // 0.62 = výpadek proudu, ať není větší tma než dřív
         sun.intensity = 0.15 + 0.2 * power;
         turbine.rotation.y += dt * (0.3 + power * 2.2);
         holo.rotation.y = t * 0.5;
