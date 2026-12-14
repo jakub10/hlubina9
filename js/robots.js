@@ -420,8 +420,9 @@
     g.add(tag);
 
     let walk = 0, off = false, t = 0, stepping = false;
+    const lit = new T.Color();
     return {
-      group: g, tag,
+      group: g, tag, light,
       // emote: 1 zamávání (naklánění), 2 otočka, 3 blikání lucernou
       animate(dt, speed, emote) {
         if (off) return;
@@ -450,6 +451,20 @@
       setGhost(on) {
         for (const m of solid) m.visible = !on;
         tag.material.opacity = on ? 0.5 : 1;
+      },
+      // Pro scénu po zhasnutí: jas lucerny (0 = zhaslá, 1 = běžná) a pád na bok (0 = stojí, 1 = leží).
+      // Volá se až po animate().
+      lantern(k) {
+        coreMat.color.setHex(0x16222c).lerp(lit.copy(light).multiplyScalar(1.45), k);
+        glassMat.color.setHex(0x41525e).lerp(light, Math.min(1, k));
+        glassMat.emissiveIntensity = 0.2 * k;
+      },
+      topple(k) {
+        if (!k) return;
+        lean.rotation.z = 1.35 * k;
+        lean.position.y = 0.36 * k;
+        legs.forEach((l, i) => { l.hip.rotation.x = (0.5 + i * 0.15) * k; });
+        placeLegs();
       },
       // Zhaslý robot: lucerna bez světla, tělo leží na boku
       shutDown() {

@@ -43,6 +43,7 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
 | `js/music.js` | hudba z kalimby (syntéza, žádné nahrávky), nálady menu/lobby/game/meeting | ✓ | – |
 | `js/icons.js` | vlastní ikony (HTML i plátno), místo smajlíků | ✓ | – |
 | `js/robots.js` | 3D roboti a zvuky | ✓ | – |
+| `js/cutscene.js` | 3D scéna po zhasnutí (dva roboti v kulise chodby) | ✓ | – |
 | `js/minigames.js` | minihry | ✓ | – |
 | `js/game.js` | ovládání, obrazovky, vykreslování | ✓ | – |
 | `tests/run.js` | testy pravidel, bezpečnosti, webu, databáze a celých zápasů | – | ✓ |
@@ -245,6 +246,10 @@ node tests/run.js
 - **Dotyk:** klávesy se na dotykové obrazovce neukazují: v `game.js` podle `touch()`, v `index.html` třídou `pc`.
   Seznam úkolů má místo určené proměnnými `--nahore` a `--dole` (konec `style.css`), posouvá se jen `ul`. Po změně HUD zkus 844 × 390, 390 × 844 i 320 × 568.
   Porada zakrývá celý HUD, proto má v záhlaví vlastní tlačítko Menu (`meet-menu`), na mobilu není Esc.
+- **Scéna po zhasnutí:** `cutscene.js` má vlastní scénu a kameru, `frame()` ji kreslí místo stanice (`showZapped`, `stepZapped` v `game.js`).
+  Vidí ji jen zhaslý a smí ukázat jen to, co přišlo v události `zapped` (vzhled toho, kdo zhasl). Kulisu staví `world.stage()`.
+  Musí mít **stejný počet a druh světel jako hra**, jinak se při zhasnutí skládají nové programy grafiky a hra se zasekne.
+  Porada nebo konec kola scénu nezruší, jen zrychlí (`cut.hurry`), klepnutí nebo Esc ji přeskočí. Při omezeném pohybu v počítači se netřese ani nebliká.
 - **Menu v kole:** `openPause` v `game.js` (tlačítko vlevo nahoře nebo Esc, když není nic otevřené). Hra při něm běží dál.
 - **Cizí lidé:** před prvním otevřením Veřejných her a před prvním zveřejněním místnosti se ptá `H9.rooms.consent` (`rooms.js`).
 - **Uvolňuj paměť:** co vznikne během hry, musí mít `dispose()`. Díly v `sharedParts()`

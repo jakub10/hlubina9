@@ -491,15 +491,19 @@ input:focus, select:focus { outline: none; border-color: var(--cyan); box-shadow
 #modhelp pre { white-space: pre-wrap; margin-top: 8px; padding: 10px; border-radius: 10px; background: rgba(2, 20, 32, .7); font: 12px/1.6 Consolas, monospace; user-select: text; }
 #lobbymod { color: var(--gold); font-size: 13px; }
 
-/* Animace zhasnutí */
-#zapped { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; align-content: center; gap: 6px; padding: 16px; background: rgba(0, 6, 12, .82); text-align: center; cursor: pointer; animation: zapIn .25s ease-out; transition: opacity .35s; }
-#zapped.out { opacity: 0; }
-#zapped canvas { width: min(720px, 94vw); height: auto; border-radius: 18px; border: 1px solid rgba(255, 107, 92, .45); box-shadow: 0 0 60px rgba(255, 107, 92, .25); }
-#zapped h2 { margin-top: 10px; font-size: clamp(26px, 5vw, 42px); color: var(--red); text-shadow: 0 0 24px rgba(255, 107, 92, .6); letter-spacing: .02em; }
-#zapped p { color: var(--ink); font-size: 18px; }
-#zapped small { color: var(--dim); font-size: 12px; }
-@keyframes zapIn { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { #zapped { animation: none; } }
+/* Scéna po zhasnutí: 3D kreslí cutscene.js na celou obrazovku, tady je jen nápis, záblesk a zatmění */
+#zapped { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; padding: 16px 16px max(9vh, 48px); text-align: center; cursor: pointer; transition: opacity .35s; }
+#zapped::before, #zapped::after { content: ""; position: absolute; left: 0; right: 0; height: 7vh; background: #000; }
+#zapped::before { top: 0; }
+#zapped::after { bottom: 0; }
+#zapped.out { opacity: 0; pointer-events: none; }
+#zapped div { opacity: 0; transform: translateY(10px); transition: opacity .35s, transform .35s; }
+#zapped.told div { opacity: 1; transform: none; }
+#zapped h2 { font-size: clamp(28px, 5vw, 48px); color: var(--red); text-shadow: 0 0 24px rgba(255, 107, 92, .6), 0 2px 10px #000; letter-spacing: .02em; }
+#zapped p { color: var(--ink); font-size: 19px; text-shadow: 0 1px 6px #000; }
+#zapped small { position: absolute; z-index: 1; bottom: calc(3.5vh - 8px); color: var(--dim); font-size: 12px; }
+@media (max-height: 480px) { #zapped h2 { font-size: 24px; } #zapped p { font-size: 15px; } #zapped { gap: 2px; padding-bottom: 34px; } }
+body.cut :is(#hud, #play, #meeting, #end, #toasts, #vignette) { visibility: hidden; }
 /* ===================== podvodní výbava: okna a tlačítka ===================== */
 /* Obrázky: kyslíková lahev, potápěčská maska, bublinky (vlastní kresby v SVG) */
 :root {

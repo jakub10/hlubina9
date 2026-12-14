@@ -20,7 +20,7 @@
   const touch = () => window.matchMedia('(pointer: coarse)').matches;
   const R = 0.34, WALK = 4.1, RUN = 6, SEND_MS = 70;
 
-  let T, scene, camera, renderer, composer, bloom, smooth, warm, world, torch, marker, pearl, trail;
+  let T, scene, camera, renderer, composer, bloom, smooth, warm, world, cut, torch, marker, pearl, trail;
   const itemMesh = {};        // Jiskrová bitva: nástroje na zemi, jeden InstancedMesh na druh
   // Stupně kvality: [rozlišení, záře]. Hra sama sestoupí, když nestíhá.
   const QUALITY = [[1.25, true], [1, true], [0.85, true], [0.8, false], [0.6, false], [0.45, false]];
@@ -95,7 +95,7 @@
   const jammed = () => !!(F && F.sb && F.sb[0] === 'noise');
   const DIALOGS = ['settings', 'wardrobe', 'sabmenu', 'map', 'maps', 'pause'];
   const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
-  const busy = () => !(playing() || inLobby()) || mg.isOpen || DIALOGS.some((id) => !$(id).hidden);
+  const busy = () => !(playing() || inLobby()) || cut.on || mg.isOpen || DIALOGS.some((id) => !$(id).hidden);
   function closeDialogs() {
     mg.close();
     openFix = null;
@@ -219,6 +219,7 @@
     session = null;
     S = F = null;
     closeDialogs();
+    hideZapped();
     clearEnts();
     releaseMouse();
     sea.clear();
@@ -286,7 +287,7 @@
     if (st === 'meeting') {
       if (!was || was.state !== 'meeting') {
         closeDialogs();
-        hideZapped();
+        cut.hurry();
         releaseMouse();
         clearToasts();
         $('reveal').hidden = true;
@@ -295,7 +296,7 @@
       }
       drawMeeting();
     } else $('meeting').hidden = true;
-    if (st === 'end' && $('end').hidden) showEnd();
+    if (st === 'end' && $('end').hidden) { cut.hurry(); showEnd(); }
     drawTasks();
   }
   function onFast(m) {
@@ -340,85 +341,46 @@
   function onEvent(ev) {
     if (!ev || !S) return;
     if (ev.k === 'toast') sayToast(cfg.cleanText(ev.text, 120));
-    else if (ev.k === 'sound') { if (['zap', 'clang', 'alarm', 'good', 'bell', 'ability'].includes(ev.name)) snd[ev.name](); }
+    else if (ev.k === 'sound' && ev.name === 'zap') setTimeout(() => { if (!cut.on) snd.zap(); }, 60);      // kdo zhasl, uslyší jiskru až ve scéně
+    else if (ev.k === 'sound') { if ([ 'clang', 'alarm', 'good', 'bell', 'ability'].includes(ev.name)) snd[ev.name](); }
     else if (ev.k === 'bubble') { if ([ev.x, ev.y, ev.z, ev.s].every(num)) world.bubble(ev.x, ev.y, ev.z, Math.min(ev.s, 8)); }
     else if (ev.k === 'trail') showTrail(list(ev.pts, 90));
     else if (ev.k === 'zapped') showZapped(ev.by ? cfg.cleanLook(ev.by) : null);
   }
 
-  // =================== animace zhasnutí ===================
-  // Vlastní scéna: robot s lucernou místo hlavy vyšle jiskru, tvoje lucerna zabliká a zhasne.
-  let zapAnim = 0;
+  // =================== scéna po zhasnutí ===================
+  // 3D scénu hraje cutscene.js, tady se jen zapíná, kreslí místo hry (frame) a píše se nápis.
+  let zapEnd = 0, zapT = 0;
   function showZapped(by) {
-    const box = $('zapped'), cv = box.querySelector('canvas'), g = cv.getContext('2d');
-    const meLook = (S.roster.find((p) => p.id === S.you) || {}).look || look;     // v kole může mít jinou barvu než v šatníku
-    const mine = cfg.LOOK.color[meLook.color][1], theirs = by ? cfg.LOOK.color[by.color][1] : 0x9fb4c8;
-    const glowOf = (l, body) => { const v = cfg.LOOK.glow[l.glow][1]; return v >= 0 ? v : body; };
-    const myGlow = glowOf(meLook, mine), theirGlow = by ? glowOf(by, theirs) : 0xff6b5c;
-    box.querySelector('p').textContent = by ? 'Zhasl tě ' + by.name + '.' : 'Tvoje lucerna zhasla.';
-    box.hidden = false;
-    box.classList.remove('out');
+    const box = $('zapped'), mine = (S.roster.find((p) => p.id === S.you) || {}).look || look;     // v kole může mít jinou barvu než v šatníku
+    box.querySelector('p').textContent = by ? 'Zhasl tě ' + by.name + '.' : 'Přeskočila do ní jiskra z lampy.';
+    closeDialogs();
     releaseMouse();
-    const start = performance.now(), LONG = 2600, W = cv.width, H = cv.height;
-    const rgb = (c, a) => 'rgba(' + (c >> 16 & 255) + ',' + (c >> 8 & 255) + ',' + (c & 255) + ',' + a + ')';
-    const bubbles = Array.from({ length: 26 }, () => ({ x: Math.random() * W, y: H + Math.random() * H, r: 2 + Math.random() * 5, v: 30 + Math.random() * 60 }));
-    // Robot: tři nohy, tělo, lucerna. lit = 0..1 jak moc svítí, tilt = náklon (pád)
-    function robot(x, y, s, body, glow, lit, tilt, face) {
-      g.save();
-      g.translate(x, y); g.rotate(tilt); g.scale(s * face, s);
-      g.strokeStyle = '#5b6b78'; g.lineWidth = 7; g.lineCap = 'round';
-      for (const [a, b] of [[-26, -44], [0, 6], [26, 44]]) { g.beginPath(); g.moveTo(a * 0.5, -8); g.lineTo(b, 58); g.stroke(); }
-      g.fillStyle = rgb(body, 1);
-      g.beginPath(); g.ellipse(0, -30, 34, 30, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(8, -24, 24, 20, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#c9a65e'; g.fillRect(-18, -74, 36, 10); g.fillRect(-14, -126, 28, 8);
-      if (lit > 0.02) {
-        const halo = g.createRadialGradient(0, -96, 4, 0, -96, 90);
-        halo.addColorStop(0, rgb(glow, 0.55 * lit)); halo.addColorStop(1, rgb(glow, 0));
-        g.fillStyle = halo; g.beginPath(); g.arc(0, -96, 90, 0, Math.PI * 2); g.fill();
-      }
-      g.fillStyle = lit > 0.02 ? rgb(glow, 0.35 + 0.65 * lit) : '#1d2a33';
-      g.strokeStyle = '#c9a65e'; g.lineWidth = 3;
-      g.beginPath(); g.roundRect(-16, -120, 32, 48, 10); g.fill(); g.stroke();
-      g.restore();
-    }
-    cancelAnimationFrame(zapAnim);
-    const frame = (now) => {
-      const t = (now - start) / LONG;
-      if (t >= 1 || box.hidden) { hideZapped(); return; }
-      g.clearRect(0, 0, W, H);
-      const sea = g.createLinearGradient(0, 0, 0, H);
-      sea.addColorStop(0, '#06263a'); sea.addColorStop(1, '#010a12');
-      g.fillStyle = sea; g.fillRect(0, 0, W, H);
-      g.fillStyle = 'rgba(180,230,255,.25)';
-      for (const b of bubbles) { b.y -= b.v / 60; if (b.y < -10) b.y = H + 10; g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill(); }
-      // 0–0.3 přiblížení, 0.3–0.45 jiskra, 0.45–0.75 blikání, pak pád a tma
-      const slide = Math.min(1, t / 0.3), ease = 1 - (1 - slide) ** 3;
-      const kx = by ? W * 0.18 + ease * 70 : -999, vx = W * 0.72;
-      const fall = Math.max(0, (t - 0.72) / 0.28);
-      let lit = 1;
-      if (t > 0.45) lit = t < 0.75 ? (Math.sin(t * 90) > 0.1 ? 1 - (t - 0.45) * 2.6 : 0.08) : 0;
-      if (by) robot(kx, H * 0.72, 1, theirs, theirGlow, 1, 0, 1);
-      robot(vx, H * 0.72 + fall * 30, 1, mine, myGlow, Math.max(0, lit), fall * 1.25, -1);
-      if (t > 0.28 && t < 0.5) {                        // klikatá jiskra od lucerny k lucerně
-        const k = (t - 0.28) / 0.22, x0 = by ? kx + 20 : W * 0.5, y0 = H * 0.72 - 96, x1 = vx - 20, y1 = H * 0.72 - 96;
-        g.strokeStyle = rgb(theirGlow, 1 - k * 0.5); g.lineWidth = 5; g.shadowColor = rgb(theirGlow, 1); g.shadowBlur = 24;
-        g.beginPath(); g.moveTo(x0, y0);
-        for (let i = 1; i <= 8; i++) { const f = i / 8; if (f > k + 0.15) break; g.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f + (i % 2 ? -18 : 18) * Math.random()); }
-        g.stroke(); g.shadowBlur = 0;
-      }
-      if (t > 0.42 && t < 0.52) { g.fillStyle = 'rgba(255,255,255,' + (0.35 - (t - 0.42) * 3.5) + ')'; g.fillRect(0, 0, W, H); }
-      if (t > 0.8) { g.fillStyle = 'rgba(0,0,0,' + Math.min(0.75, (t - 0.8) * 3.75) + ')'; g.fillRect(0, 0, W, H); }
-      zapAnim = requestAnimationFrame(frame);
-    };
-    zapAnim = requestAnimationFrame(frame);
+    $('reveal').hidden = true;
+    clearTimeout(zapT);
+    box.className = '';
+    box.hidden = false;
+    document.body.classList.add('cut');                     // schová HUD i okno porady
+    cut.start(by, mine, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    zapEnd = performance.now() + 12000;                     // pojistka pro hodně pomalý počítač
+    if (S.game && S.game.state !== 'play') cut.hurry();
+  }
+  function stepZapped(dt) {
+    const box = $('zapped');
+    if (!cut.update(dt, camera.aspect) || performance.now() > zapEnd) { hideZapped(); return; }
+    const f = cut.flash;
+    box.style.background = f > 0 ? 'rgba(225, 246, 255, ' + f.toFixed(2) + ')' : 'rgba(0, 6, 12, ' + cut.black.toFixed(2) + ')';
+    box.classList.toggle('told', cut.told);
   }
   function hideZapped() {
-    cancelAnimationFrame(zapAnim);
+    if (!cut.on) return;
+    cut.stop();
     const box = $('zapped');
-    if (box.hidden) return;
+    document.body.classList.remove('cut');
+    box.style.background = 'rgb(0, 6, 12)';                 // ze tmy zpátky do hry
     box.classList.add('out');
-    setTimeout(() => { box.hidden = true; box.classList.remove('out'); }, 350);
+    clearTimeout(zapT);
+    zapT = setTimeout(() => { box.hidden = true; box.className = ''; }, 350);
   }
   function resetLift() { world.liftPads.forEach((p, i) => { p.visible = true; p.position.y = i * 6 - 0.06; }); }
 
@@ -1609,11 +1571,13 @@
     trail.visible = now < trailUntil;
     drawItems(game ? list(F.it, 30) : [], now);
     torch.intensity = game && torchOn ? (sab === 'lights' ? 60 : 12) : 0;
-    world.update(dt, camera.position);
+    if (cut.on) stepZapped(dt); else world.update(dt, camera.position);
     if (S && force !== true && starving()) return;   // force: měření kreslí bez přestávky
-    if (QUALITY[qLevel][1]) composer.render(); else renderer.render(scene, camera);
+    const show = cut.on ? cut : stage;
+    composer.passes[0].scene = show.scene; composer.passes[0].camera = show.camera;
+    if (QUALITY[qLevel][1]) composer.render(); else renderer.render(show.scene, show.camera);
   }
-  let last = 0;
+  let last = 0, stage = null;     // stage = co se kreslí běžně (scéna hry a její kamera)
 
   // =================== ovládání ===================
   function releaseMouse() {
@@ -1640,7 +1604,7 @@
         // Nejdřív se zavře to, co je navrchu. Menu kola se otevře, až když nic otevřené není.
         const wasTyping = typing(), open = mg.isOpen || DIALOGS.some((id) => !$(id).hidden);
         if (wasTyping) document.activeElement.blur();
-        if (!$('zapped').hidden) { hideZapped(); return; }
+        if (cut.on) { hideZapped(); return; }
         closeDialogs();
         if (!open && !wasTyping) openPause();
         return;
@@ -1832,6 +1796,7 @@
       renderer.setRenderTarget(target);                      // se září a bez ní jsou programy jiné
       renderer.compile(scene, camera);
       renderer.compile(group, camera, scene);
+      renderer.compile(cut.scene, cut.camera);
       renderer.setRenderTarget(null);
     };
     build(composer.renderTarget1);
@@ -1874,6 +1839,9 @@
     pm.dispose();
     world = H9.buildWorld(T, scene);
     sea = H9.buildSea(T, scene);
+    stage = { scene, camera };
+    cut = H9.buildCutscene(T, world, snd);
+    cut.scene.environment = scene.environment;
     d.buildNav();
 
     torch = new T.SpotLight(0xd8f7ff, 0, 24, 0.5, 0.65, 1.4);
@@ -1969,7 +1937,7 @@
     // Ladění a testy: jen s #debug v adrese
     if (/[#&]debug\b/.test(location.hash)) {
       H9.debug = {
-        me, ents, bodies, act, leave, scene, renderer, world, composer, bloom, get quality() { return qLevel; }, get sea() { return sea; }, get haul() { return haul; },
+        me, ents, bodies, act, leave, scene, renderer, world, cut, composer, bloom, get quality() { return qLevel; }, get sea() { return sea; }, get haul() { return haul; },
         get S() { return S; }, get F() { return F; }, get room() { return session && session.room; }, get session() { return session; },
         frame: (ms = 33) => frame(last + ms, true),
         look(y, p) { yaw = y; pitch = p; },

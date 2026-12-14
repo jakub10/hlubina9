@@ -88,7 +88,7 @@ Mód volí hostitel v nastavení (skupina Mód). Ke každému módu patří vlas
   počet sabotérů (lovců) a tlačítko Připojit (Plno / Hraje se). Seznam vidí i hráč bez účtu, veřejnou hru založí
   jen přihlášený hráč (jedna na účet). Hostitel místnost obnovuje každých 20 s a při změně, bez ozvání zmizí po 75 s.
 
-Když hráče někdo zhasne, ukáže se mu krátká animace: robot, který ho zhasl, vyšle jiskru a jeho lucerna zabliká a zhasne.
+Když hráče někdo zhasne, uvidí krátkou 3D scénu (5 s): robot, který ho zhasl, vyjde z tmavé chodby, vyšle jiskru, hráčova lucerna zhasne a robot se převrátí. Jde přeskočit, při poradě se zrychlí.
 Kliknutím jde přeskočit.
 
 ## 5. Pravidla kola

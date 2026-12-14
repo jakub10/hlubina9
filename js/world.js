@@ -1289,7 +1289,9 @@
     let trailPts = [];
 
     const world = {
-      M, G, lampCount: lamps.length,
+      M, G, lampCount: lamps.length, bubbleMat: bubbleMesh.material,
+      // Postaví kulisu ze stejných dílů a povrchů do cizí skupiny (scéna po zhasnutí, cutscene.js)
+      stage(group, build) { const was = zone; groups.stage = group; zone = 'stage'; build(add); flush(); zone = was; },
       // Podle právě postavené mapy (výchozí nebo vlastní)
       get liftPads() { return liftPads; },
       get flood() { return flood; },
