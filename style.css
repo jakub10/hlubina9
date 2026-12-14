@@ -193,7 +193,7 @@ body.doc { height: auto; min-height: 100%; overflow: auto; user-select: text; }
 .set button { height: 32px; border-radius: 9px; border: 1px solid var(--line); background: rgba(60, 150, 185, .2); font-size: 18px; line-height: 1; }
 .set button:disabled { opacity: .25; cursor: default; }
 
-#reveal { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; pointer-events: none; text-align: center; background: radial-gradient(circle, rgba(1, 16, 28, .88), rgba(1, 16, 28, .35)); }
+#reveal { position: fixed; inset: 0; z-index: 11; display: grid; place-items: center; pointer-events: none; text-align: center; background: radial-gradient(circle, rgba(1, 16, 28, .88), rgba(1, 16, 28, .35)); }
 #reveal div { max-width: 460px; padding: 20px; }
 #reveal span { font-size: 62px; }
 #reveal h2 { font-size: 44px; line-height: 1.15; }
@@ -207,8 +207,9 @@ body.doc { height: auto; min-height: 100%; overflow: auto; user-select: text; }
 
 #sablist { display: grid; gap: 10px; }
 #mapcanvas { width: 100%; border-radius: 12px; background: #03202f; }
-#meeting header { display: flex; justify-content: space-between; align-items: center; }
-#meet-time { font-size: 27px; color: var(--gold); font-variant-numeric: tabular-nums; }
+#meeting header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#meet-menu { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 14px; }
+#meet-time { margin-left: auto; font-size: 27px; color: var(--gold); font-variant-numeric: tabular-nums; }
 .meet-cols { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; text-align: left; }
 #meet-list { display: grid; gap: 7px; align-content: start; }
 .vote { display: grid; grid-template-columns: 34px 1fr auto auto; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 12px; border: 1px solid var(--line); background: rgba(40, 110, 140, .16); }
@@ -688,8 +689,20 @@ input:focus, select:focus { outline: none; border-color: var(--cyan); box-shadow
 #actions button:disabled { opacity: .62; }
 #actions button.wait { opacity: .85; color: var(--gold); }
 #actions button span { line-height: 1.15; }
+/* Úzká obrazovka: menu a role mají první řádek, postup a místnost druhý. Dlouhý název místnosti se zkrátí. */
+@media (max-width: 700px) { #tasks { --nahore: 92px; } #alert { top: 88px; } }
+@media (max-width: 700px) and (pointer: fine) { #hud:has(#alert:not([hidden])) #tasks { --nahore: 164px; } }
+@media (max-width: 700px) and (orientation: portrait) {
+  #top { grid-template-columns: minmax(80px, 1fr) auto; }
+  #who { grid-column: 1 / -1; }
+  #progress { grid-column: 1; grid-row: 2; }
+  #room { grid-column: 2; grid-row: 2; max-width: calc(100vw - 118px); padding: 3px 10px; font-size: 13px; gap: 6px; }
+  #room > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #room .count { flex: none; padding: 1px 7px; font-size: 12px; }
+}
 @media (pointer: coarse) {
   .pc, #ventlist kbd, #emotes small { display: none; }
+  #meet-menu { min-height: 48px; }
   #b-menu { width: 48px; }
   #b-menu, #role { min-height: 48px; }
   #tasks { --nahore: calc(70px + env(safe-area-inset-top)); --dole: calc(172px + env(safe-area-inset-bottom)); }
@@ -706,11 +719,12 @@ input:focus, select:focus { outline: none; border-color: var(--cyan); box-shadow
 /* Mobil na výšku: tlačítka akcí (až tři řady) jsou přes celou šířku, seznam končí nad nimi a při poplachu začíná pod ním */
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 700px) {
   #actions { bottom: 166px; }
-  #tasks { --nahore: calc(102px + env(safe-area-inset-top)); --dole: 370px; }
-  #alert { top: 100px; width: calc(100vw - 20px); justify-content: center; }
-  #hud:has(#alert:not([hidden])) #tasks { --nahore: calc(176px + env(safe-area-inset-top)); }
-  #fixguide { top: 182px; left: 74%; }
-}/* Nízká obrazovka: menu v kole se má vejít celé, bez posouvání */
+  #tasks { --nahore: calc(106px + env(safe-area-inset-top)); --dole: 370px; }
+  #alert { top: 104px; width: calc(100vw - 20px); justify-content: center; }
+  #hud:has(#alert:not([hidden])) #tasks { --nahore: calc(180px + env(safe-area-inset-top)); }
+  #fixguide { top: 186px; left: 74%; }
+}
+/* Nízká obrazovka: menu v kole se má vejít celé, bez posouvání */
 @media (max-height: 560px) {
   #pause { padding: 6px; }
   #pause > .card { --w: min(440px, 100%); min-height: 0; padding-top: calc(var(--w) * .27); }

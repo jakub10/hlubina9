@@ -1738,6 +1738,7 @@
     click('b-settings', openSettings);
     click('b-go', go);
     click('b-menu', openPause);
+    click('meet-menu', openPause);      // porada zakrývá tlačítko menu a na mobilu není Esc
     click('role', () => { if (inGame() && !busy()) showRole(); });
     click('p-back', closeDialogs);
     click('p-role', () => { closeDialogs(); showRole(); });

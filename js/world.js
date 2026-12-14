@@ -756,7 +756,7 @@
         const off = (i - (bars - 1) / 2) * (w / (bars + 1)), hh = 0.12 + rnd() * (h * 0.6);
         add('box', 'glow', p.X + p.tx * off, b + y - h / 2 + 0.1 + hh / 2, p.Z + p.tz * off, w / (bars + 3), hh, 0.02, 0xffffff, 0, p.ry, 0, 1.1 * gain);
       }
-      add('box', 'glow', p.X, b + y + h / 2 - 0.1, p.Z, w * 0.8, 0.04, 0.02, 0xffffff, 0, p.ry, 0, 1.4);
+      add('box', 'glow', p.X, b + y + h / 2 - 0.1, p.Z, w * 0.8, 0.04, 0.02, 0xffffff, 0, p.ry, 0, 1.4 * gain);
     }
     // Bedna z plechu s rohovými lištami
     function crate(L, cx, cz, size, color, ry = 0, y0 = 0) {

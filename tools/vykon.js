@@ -103,7 +103,9 @@ async function main() {
     await until('!!(window.H9 && H9.debug)');
     console.log('Složka: ' + root);
     console.log('Načtení hry: ' + (Date.now() - t0) + ' ms');
-    console.log('Grafika: ' + await run(`(() => { const g = document.getElementById('view').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL); })()`));
+    const gpu = await run(`(() => { const g = document.getElementById('view').getContext('webgl2'); if (!g) return ''; const e = g.getExtension('WEBGL_debug_renderer_info'); return (e && g.getParameter(e.UNMASKED_RENDERER_WEBGL)) || 'GPU neuvedeno'; })()`);
+    if (!gpu) throw new Error('Prohlížeč nemá WebGL2, výkon tu nejde změřit.');
+    console.log('Grafika: ' + gpu);
     await wait(1500);
     await run(`document.getElementById('name').value = 'Tester'; document.getElementById('solo').click()`);
     await until('!!(H9.debug.S && H9.debug.F)');

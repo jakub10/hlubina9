@@ -243,7 +243,8 @@ node tests/run.js
 - **Texty a názvy místností:** název místnosti nikdy nepiš do textu napevno, na vlastní mapě je jiný. Poplach skládá `sabotageText(typ)`,
   místnost opravy vrací `fixRoom(typ)` (oboje `sim.js`).
 - **Dotyk:** klávesy se na dotykové obrazovce neukazují: v `game.js` podle `touch()`, v `index.html` třídou `pc`.
-  Seznam úkolů má místo určené proměnnými `--nahore` a `--dole` (konec `style.css`), posouvá se jen `ul`. Po změně HUD zkus 844 × 390 i 390 × 844.
+  Seznam úkolů má místo určené proměnnými `--nahore` a `--dole` (konec `style.css`), posouvá se jen `ul`. Po změně HUD zkus 844 × 390, 390 × 844 i 320 × 568.
+  Porada zakrývá celý HUD, proto má v záhlaví vlastní tlačítko Menu (`meet-menu`), na mobilu není Esc.
 - **Menu v kole:** `openPause` v `game.js` (tlačítko vlevo nahoře nebo Esc, když není nic otevřené). Hra při něm běží dál.
 - **Cizí lidé:** před prvním otevřením Veřejných her a před prvním zveřejněním místnosti se ptá `H9.rooms.consent` (`rooms.js`).
 - **Uvolňuj paměť:** co vznikne během hry, musí mít `dispose()`. Díly v `sharedParts()`
