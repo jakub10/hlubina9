@@ -101,6 +101,9 @@ Kliknutím jde přeskočit.
   Při remíze nikdo neodchází.
 - **Boti na poradě** řeknou, co viděli: útok, kdo byl v místnosti zhaslého robota ve chvíli útoku,
   nebo kdo byl poblíž. Hlasují pro toho, koho podezírají nejvíc, jinak hlasování přeskočí.
+- **Obviněný bot se brání** (po „Podezírám“ nebo když ho jiný bot jmenuje): řekne, kde byl ve chvíli útoku.
+  Posádka mluví pravdu. Sabotér, který byl v místnosti útoku, to napůl přizná a napůl zalže. Když ho tam
+  někdo viděl, řekne „To nesedí!“ a ostatní boti lháři přestanou věřit.
 - **Běh** spotřebovává energii. Hlídá ji klient, hostitel hlídá nejvyšší rychlost.
 - **Když hráč odejde z kola,** převezme jeho robota autopilot.
 

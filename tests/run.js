@@ -215,6 +215,29 @@ test('bot na poradě řekne, kdo byl u útoku, a tělo neprozradí čas zhasnut�
   ok(line && line[1].includes(k.look.name) && line[1].includes('ve chvíli útoku') && !line[1].includes(s.ps[4].look.name),
     'bot neřekl, kdo byl u útoku: ' + (line && line[1]));
 });
+test('obviněný bot se brání, lež sabotéra prozradí svědek a nic z toho neodejde hráčům', () => {
+  const s = makeSim(['sab', 'crew', 'crew', 'crew', 'crew']), [k, w, v, x] = s.ps;
+  run(s, 2);
+  put(x, d.STATIONS.find((st) => d.byId[st.area].name !== s.room(v)));
+  put(k, { level: v.level, x: v.x + 0.8, z: v.z });
+  s.zap(k, v);
+  const body = s.bodies[0];
+  k.bot = w.bot = x.bot = true;
+  w.seen = { [k.id]: { t: body.t, room: body.room } };
+  s.rng = () => 0.9;                                        // sabotér zalže (s pravděpodobností 1/2)
+  s.startMeeting(w, body);
+  const said = s.meeting.said.map(([p, t]) => p.id + ': ' + t);
+  const lie = said.find((t) => t.startsWith(k.id + ': Já ne!'));
+  ok(lie && !lie.includes(body.room), 'sabotér nezalhal: ' + said.join(' | '));
+  ok(said.some((t) => t.startsWith(w.id + ': To nesedí!') && t.includes(k.look.name)), 'svědek lež neprozradil: ' + said.join(' | '));
+  ok(x.sus[k.id] >= 40, 'ostatní botí lháři nevěří');
+  // Hráč obviní bota z posádky: ten řekne pravdu hned jako další
+  s.accuse(s.ps[4], x.id);
+  eq(s.meeting.said[0], [x, 'Já ne! Byl jsem tady: ' + body.where[x.id] + '.']);
+  const m = s.slow('p4').meeting;
+  ok(!('body' in m) && !('defended' in m) && !JSON.stringify(s.slow('p4')).includes('"where"'), 'porada posílá údaje jen pro boty');
+  eq(s.fast('p4').b, [], 'tělo po poradě zmizí');
+});
 test('zhaslí nehlasují, nezvoní a jejich chat živí nevidí', () => {
   const s = makeSim(['sab', 'crew', 'crew', 'crew', 'crew']);
   s.ps[1].alive = false;

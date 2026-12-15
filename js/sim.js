@@ -326,8 +326,9 @@
       if (this.lift && this.lift.id === v.id) this.lift = null;
       if (inVent(v)) this.ventOut(v);
       if (k) k.kills++;
-      // t = čas zhasnutí, jen pro boty na poradě (fast() z těla posílá jen polohu a oběť)
-      this.bodies.push({ id: 'b' + this.nextId++, victim: v.id, level: v.level, x: v.x, z: v.z, yaw: v.yaw, room: this.room(v), t: this.time });
+      // t = čas zhasnutí a where = kde kdo právě byl, jen pro boty na poradě (fast() z těla posílá jen polohu a oběť)
+      const where = Object.fromEntries(this.alive().map((q) => [q.id, this.room(q)]));
+      this.bodies.push({ id: 'b' + this.nextId++, victim: v.id, level: v.level, x: v.x, z: v.z, yaw: v.yaw, room: this.room(v), t: this.time, where });
       this.sound('zap', v, 8);
       // Animace zhasnutí u oběti: vzhled toho, kdo ji zhasl (zhaslý to stejně viděl na vlastní oči)
       this.events.push({ to: [v.id], ev: { k: 'zapped', by: k ? k.look : null } });
@@ -646,6 +647,12 @@
       const suspect = (id, n, except) => {
         for (const p of this.others()) if (p.bot && p !== except && p.id !== id) p.sus[id] = (p.sus[id] || 0) + n;
       };
+      const defended = [];
+      const defend = (id, by) => {
+        if (defended.includes(id)) return;
+        defended.push(id);
+        said.push(...this.defend(this.byId.get(id), body, by, suspect));
+      };
       for (const p of cfg.shuffle(this.alive().filter((q) => q.bot), this.rng)) {
         const recent = Object.entries(p.seen).filter(([id, s]) => this.time - s.t < 30 && this.byId.get(id).alive);
         const name = (id) => this.byId.get(id).look.name;
@@ -658,6 +665,7 @@
         } else if (p.witness && this.byId.get(p.witness).alive) {
           said.push([p, 'POZOR! Záznam útoku. Útočník: ' + name(p.witness) + '!']);
           suspect(p.witness, 50, p);
+          defend(p.witness, p);
         } else {
           // Kdo byl v místnosti zhaslého robota právě ve chvíli útoku (body.t)
           const atKill = body && Object.entries(p.seen).filter(([id, s]) => id !== body.victim && this.byId.get(id).alive
@@ -666,6 +674,7 @@
           if (atKill) {
             said.push([p, 'Záznam: ' + name(atKill[0]) + ' byl ve chvíli útoku tady: ' + body.room + '.']);
             suspect(atKill[0], 22, null);
+            defend(atKill[0], p);
           } else if (close) {
             said.push([p, 'Záznam: ' + name(close[0]) + ', místo: ' + body.room + '.']);
             suspect(close[0], 12, null);
@@ -677,7 +686,7 @@
       const left = humans ? this.cfg.meetTime : Math.min(18, this.cfg.meetTime);
       this.meeting = {
         by: by.id, victim: body ? body.victim : null, room: body ? body.room : '', left, t: 0, votes: {}, log: [], accused: [],
-        said, next: 1, done: false, out: null, suspect,
+        said, next: 1, done: false, out: null, suspect, body, defended,     // body a defended jen pro boty, slow() je neposílá
         bots: this.alive().filter((p) => p.bot).map((p) => ({ id: p.id, at: left * (0.3 + this.rng() * 0.4) })),
       };
       this.sab = null; this.lift = null;
@@ -707,6 +716,33 @@
       m.accused.push(p.id);
       this.line(p, 'Podezírám: ' + o.look.name + '!');
       m.suspect(o.id, 24, p);
+      // Obviněný bot odpoví hned jako další
+      if (o.bot && !m.defended.includes(o.id)) {
+        m.defended.push(o.id);
+        m.said.unshift(...this.defend(o, m.body, p, m.suspect));
+        m.next = Math.min(m.next, 1);
+      }
+    }
+    // Obviněný bot se brání: řekne, kde byl ve chvíli útoku. Posádka mluví pravdu. Sabotér, který byl
+    // v místnosti útoku, to napůl přizná a napůl zalže. Kdo ho tam viděl, lež prozradí a ostatní mu uvěří.
+    defend(o, body, by, suspect) {
+      if (!o || !o.bot || !o.alive) return [];
+      if (!body) return [[o, 'Já ne! Plnil jsem úkoly.']];
+      const real = body.where && Object.hasOwn(body.where, o.id) ? body.where[o.id] : null;
+      if (!real) return [];
+      if (real !== body.room) return [[o, 'Já ne! Byl jsem tady: ' + real + '.']];
+      if (o.team !== 'sab' || this.rng() < 0.5) return [[o, 'Byl jsem tam, ale nic jsem neudělal.']];
+      const rooms = [...new Set(d.STATIONS.map((s) => d.byId[s.area].name))].filter((n) => n !== body.room);
+      if (!rooms.length) return [[o, 'Byl jsem tam, ale nic jsem neudělal.']];
+      const out = [[o, 'Já ne! Byl jsem tady: ' + this.pick(rooms) + '.']];
+      const saw = (w) => !!w && w.bot && w.alive && w !== o && w.team !== 'sab' && Object.hasOwn(w.seen, o.id)
+        && w.seen[o.id].room === body.room && Math.abs(w.seen[o.id].t - body.t) < 6;
+      const w = saw(by) ? by : this.alive().find(saw);
+      if (w) {
+        out.push([w, 'To nesedí! ' + o.look.name + ' byl ve chvíli útoku tady: ' + body.room + '.']);
+        suspect(o.id, 20, null);
+      }
+      return out;
     }
     // id = koho vyhlasovat, null = pro nikoho
     vote(p, id) {
