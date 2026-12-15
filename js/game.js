@@ -559,9 +559,12 @@
     $('end-text').textContent = cfg.cleanText(r.why, 120);
     $('end-roles').replaceChildren(...S.roster.map((p) => {
       const key = (r.roles || {})[p.id], info = roleInfo(key) || cfg.ROLES.crew;
-      const li = el('li', '', p.look.name + (p.id === S.you ? ' (ty)' : '')), b = H9.iconText('b', info.icon, info.name);
+      // Vítězové mají pohár a zlatý proužek, ať je hned vidět, kdo vyhrál
+      const winner = r.winner === 'solo' ? p.id === r.soloId : !!r.winner && info.team === r.winner;
+      const li = el('li', winner ? 'won' : ''), name = el('span', '', p.look.name + (p.id === S.you ? ' (ty)' : '')), b = H9.iconText('b', info.icon, info.name);
+      if (winner) name.prepend(H9.icon('trophy', 'gold'));
       b.style.color = hex(info.color);
-      li.append(b);
+      li.append(name, b);
       return li;
     }));
     $('again').disabled = !session || !session.room;

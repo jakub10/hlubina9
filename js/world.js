@@ -243,7 +243,7 @@
         part('glass', 0.5, 0.9, 2, 0.05, 0x9fe8ff);
         // Šachta na výchozím Můstku: modrošedé madlo a u cesty se zvonem dvě objímky (znak Můstku, viz bridgeTrim)
         const shaft = !custom && e.L === 1 && [e.a, e.b].includes('bridge') && [e.a, e.b].includes('hole');
-        part('metal', 1.02, 0.07, 2, 0.1, shaft ? 0x8ea6c6 : 0xc8d8e0);
+        part('metal', 1.02, 0.07, 2, 0.1, shaft ? 0x7186a2 : 0xa2b1ba);   // tmavší madlo, ať zblízka neoslňuje
         if (shaft && e.vertical && Math.abs(Z - wz(14)) < 4) {
           for (const k of [-0.08, 0.08]) add('box', 'metal', X, base + 1.02, Z + k, 0.08, 0.11, 0.15, 0x8ab8ff, 0, ry);
         }
@@ -661,8 +661,11 @@
       add('cyl', 'metal', X, 3.7, Z, 3.4, 0.6, 3.4, 0x6a6438);
       add('cyl', 'glow', X, 2.05, Z, 0.7, 2.9, 0.7, 0xfff07a, 0, 0, 0, 2.2);
       add('cyl', 'glass', X, 2.05, Z, 3.4, 2.8, 3.4, 0xfff9c9);
+      // Lopatky nejsou ve sdílených dílech, proto mají vlastní barvu (bez ní by byly bílé jako papír)
+      const blade = new T.MeshStandardMaterial({ color: 0x6c6854, roughness: 0.5, metalness: 0.65, envMapIntensity: 0.45 });
+      worn(blade, 0.55);
       for (let i = 0; i < 6; i++) {
-        const b = new T.Mesh(new T.BoxGeometry(0.95, 1.9, 0.08), M.metal);
+        const b = new T.Mesh(new T.BoxGeometry(0.95, 1.9, 0.08), blade);
         const a = (i / 6) * Math.PI * 2;
         b.position.set(Math.cos(a) * 0.95, 0, Math.sin(a) * 0.95);
         b.rotation.y = -a + 0.5;

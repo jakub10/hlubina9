@@ -190,6 +190,12 @@
     const g = c.getContext('2d');
     g.font = '600 34px "Segoe UI", sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
+    // Tmavý podklad: ve skupině robotů bližší jméno zakryje vzdálenější a nesplývá se světlým pozadím
+    const w = Math.min(250, g.measureText(text).width + 34);
+    g.fillStyle = 'rgba(2,16,28,.62)';
+    g.beginPath();
+    if (g.roundRect) g.roundRect(128 - w / 2, 9, w, 46, 23); else g.rect(128 - w / 2, 9, w, 46);
+    g.fill();
     g.lineWidth = 7; g.strokeStyle = 'rgba(2,16,28,.85)';
     g.strokeText(text, 128, 32);
     g.fillStyle = color;
