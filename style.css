@@ -383,6 +383,7 @@ h2 .ic { margin-right: 8px; color: var(--gold); }
 #players small { display: inline-flex; align-items: center; gap: 4px; }
 #players .x { display: grid; place-items: center; }
 .vote .lamp .ic { width: 18px; height: 18px; color: #03202f; }
+.vote .lamp.dark .ic { color: #e8f0ff; }
 .vote .voted { margin-left: 6px; color: var(--green); }
 .set span .ic { margin-right: 6px; color: var(--gold); }
 #reveal span { display: inline-grid; place-items: center; width: 110px; height: 110px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .14), transparent 70%); }
@@ -737,4 +738,24 @@ body.cut :is(#hud, #play, #meeting, #end, #toasts, #vignette) { visibility: hidd
   #pause .card p { margin-bottom: 8px; }
   #p-main:not([hidden]), #p-sure:not([hidden]) { grid-template-columns: 1fr 1fr; }
   #pause .btn { padding: 10px 6px; font-size: 14px; }
+}
+/* Mobil na šířku: velký rám z obrázků by zabral půlku výšky (mapa, porada i minihry by byly drobné).
+   Okna tu proto mají jen kovový trup s nýty a lahvemi jako šatník a obsah dostane skoro celou obrazovku. */
+@media (max-height: 500px) {
+  .screen { padding: 6px; }
+  .screen > .card, .screen > .card.wide, #pause > .card {
+    min-height: 0; padding: 24px 38px 14px; border: 2px solid rgba(126, 220, 255, .32);
+    background: var(--rivet), var(--rivet), var(--tank), var(--tank), linear-gradient(160deg, #0b3142, #03141d);
+    background-size: 26px 10px, 26px 10px, 16px 50px, 16px 50px, auto;
+    background-repeat: space no-repeat, space no-repeat, no-repeat, no-repeat, no-repeat;
+    background-position: left 0 top -18px, left 0 bottom -8px, left 9px bottom 9px, right 9px bottom 9px, 0 0;
+    background-origin: content-box, content-box, padding-box, padding-box, padding-box;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .6), inset 0 0 0 5px rgba(2, 18, 30, .55), inset 0 0 0 6px rgba(126, 220, 255, .14);
+  }
+  .screen > .card::before, .screen > .card::after { display: none; }
+  .screen > .card h2 { font-size: 20px; }
+  #map > .card.wide, #meeting > .card.wide { --w: 100%; }
+  #mapcanvas { width: auto; max-width: 100%; max-height: calc(100vh - 128px); max-height: calc(100dvh - 128px); }
+  .vote { padding: 4px 8px; }
+  .vote .lamp { width: 26px; height: 26px; }
 }

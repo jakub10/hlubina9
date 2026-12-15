@@ -246,6 +246,9 @@ node tests/run.js
 - **Dotyk:** klávesy se na dotykové obrazovce neukazují: v `game.js` podle `touch()`, v `index.html` třídou `pc`.
   Seznam úkolů má místo určené proměnnými `--nahore` a `--dole` (konec `style.css`), posouvá se jen `ul`. Po změně HUD zkus 844 × 390, 390 × 844 i 320 × 568.
   Porada zakrývá celý HUD, proto má v záhlaví vlastní tlačítko Menu (`meet-menu`), na mobilu není Esc.
+  Na nízké obrazovce (výška do 500 px, mobil na šířku) mají okna místo velkého rámu z obrázků jen kovový trup s nýty
+  (konec `style.css`), jinak by mapa, porada i minihry byly drobné.
+- **Barvy jmen:** jméno robota na tmavém pozadí barvi přes `textHex()` v `game.js` (tmavé barvy jako Půlnoční zesvětlí).
 - **Scéna po zhasnutí:** `cutscene.js` má vlastní scénu a kameru, `frame()` ji kreslí místo stanice (`showZapped`, `stepZapped` v `game.js`).
   Vidí ji jen zhaslý a smí ukázat jen to, co přišlo v události `zapped` (vzhled toho, kdo zhasl). Kulisu staví `world.stage()`.
   Musí mít **stejný počet a druh světel jako hra**, jinak se při zhasnutí skládají nové programy grafiky a hra se zasekne.

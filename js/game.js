@@ -8,6 +8,14 @@
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   const near = (a, b, r) => a.level === b.level && dist(a, b) < r;
   const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+  const dark = (c) => 0.3 * (c >> 16) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255) < 100;
+  // Barva jména na tmavém pozadí: tmavé barvy (Půlnoční) zesvětlí k bílé, ať jdou přečíst
+  const textHex = (c) => {
+    const r = c >> 16, g = (c >> 8) & 255, b = c & 255, l = 0.3 * r + 0.59 * g + 0.11 * b;
+    if (l >= 140) return hex(c);
+    const k = (140 - l) / (255 - l), up = (v) => Math.round(v + (255 - v) * k);
+    return hex((up(r) << 16) | (up(g) << 8) | up(b));
+  };
   const num = (v) => typeof v === 'number' && Number.isFinite(v);
   const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
   const el = (tag, cls, text) => {
@@ -587,7 +595,7 @@
       const p = el('p', l[3] ? 'ghost' : l[0] ? '' : 'sys');
       if (l[0]) {
         const who = S.roster.find((q) => q.id === l[0]), b = el('b', '', cfg.cleanText(l[1], 12) + (l[3] ? ' (signál)' : ''));
-        if (who) b.style.color = hex(cfg.LOOK.color[who.look.color][1]);
+        if (who) b.style.color = textHex(cfg.LOOK.color[who.look.color][1]);
         p.append(b);
       }
       p.append(cfg.cleanText(l[2], 120));
@@ -830,8 +838,9 @@
       return got;
     };
     const rows = S.roster.map((p) => {
-      const on = alive.includes(p.id), row = el('div', 'vote' + (on ? '' : ' off')), lamp = el('span', 'lamp');
-      lamp.style.background = lamp.style.color = on ? hex(cfg.LOOK.color[p.look.color][1]) : '#41525e';
+      const on = alive.includes(p.id), row = el('div', 'vote' + (on ? '' : ' off')), col = cfg.LOOK.color[p.look.color][1];
+      const lamp = el('span', 'lamp' + (on && dark(col) ? ' dark' : ''));     // na tmavé lampě je značka světlá
+      lamp.style.background = lamp.style.color = on ? hex(col) : '#41525e';
       lamp.append(H9.icon(cfg.LOOK.mark[p.look.mark][1]));
       const who = el('span', mates.includes(p.id) ? 'mate' : '', p.look.name + (p.id === S.you ? ' (ty)' : '') + (!on ? ' · mimo hru' : ''));
       if (on && voted.includes(p.id)) who.append(H9.icon('check', 'voted'));
