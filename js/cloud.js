@@ -160,6 +160,16 @@
   }
   const rpc = async (name, args) => need((await client()).rpc(name, args));
 
+  // Je hráč přihlášený? Online hra (kanál místnosti) je jen pro přihlášené, anonymní účet se nepočítá.
+  // Ptá se přímo Supabase, protože cloud.user se po načtení stránky doplní až za chvíli.
+  async function signedIn() {
+    if (!on) return false;
+    const c = await client();
+    const { data } = await c.auth.getSession();
+    const u = data && data.session && data.session.user;
+    return !!(u && !u.is_anonymous);
+  }
+
   // ---------- spojovací kanál místnosti ----------
   async function signal(code, onMessage) {
     const c = await client();
@@ -186,7 +196,7 @@
   }
 
   H9.cloud = {
-    on, client, signal, signOut, removeAccount, loadProfile, updateProfile, createProfile,
+    on, client, signal, signedIn, signOut, removeAccount, loadProfile, updateProfile, createProfile,
     kamoOn, kamosferaSite: KAMO && KAMO.site, signInKamosfera, syncKamosfera, returnError,
     get hasKamosfera() { return !!kamoToken; },
     myKamosfera: () => rpc('my_kamosfera'),

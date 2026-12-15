@@ -714,6 +714,21 @@ test('databáze zná všechny role a chrání každou tabulku', () => {
   ok(!/grant (insert|update) \([^)]*(bubbles|scans|photos)/.test(sql), 'hráč by si mohl upravit bubliny');
   for (const key of Object.keys(require('../js/catalog.js').RULES)) ok(sql.includes("'" + key + "'"), 'databáze nepoužívá pravidlo ' + key);
 });
+test('online hra je jen pro přihlášené (menu i databáze)', () => {
+  // Platí nejnovější pravidla kanálu místnosti (migrace jdou po pořadí): jen přihlášený, ne anonymní účet
+  const sql = migrations();
+  for (const name of ['mistnost prijem', 'mistnost odesilani']) {
+    const all = [...sql.matchAll(new RegExp('create policy "' + name + '" on realtime\\.messages\\s+for \\w+ to ([^\\n]+)', 'g'))];
+    ok(all.length > 0, 'chybí pravidlo ' + name);
+    eq(all.length && all[all.length - 1][1].trim(), 'authenticated', name + ' pouští i nepřihlášené');
+  }
+  ok(sql.slice(sql.lastIndexOf('create policy "mistnost')).includes('is_anonymous'), 'anonymní účet by prošel do kanálu');
+  // Menu: vytvořit, připojit se i Veřejné hry nejdřív zkontrolují přihlášení
+  const game = file('js/game.js');
+  ok(/click\('create', \(\) => online\(/.test(game) && /online\(\(\) => joinGame\(/.test(game), 'online hra bez kontroly přihlášení');
+  ok(!/connect\(\(\) => (hostGame\(true\)|joinGame)/.test(game), 'online hra jde spustit obejitím kontroly');
+  ok(/hooks\.mayGoOnline\(\)/.test(file('js/rooms.js')), 'Veřejné hry bez kontroly přihlášení');
+});
 test('katalog sedí se vzhledem robotů a s databází', () => {
   const cat = require('../js/catalog.js');
   const ids = new Set(), slots = new Set();

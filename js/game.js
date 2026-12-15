@@ -206,6 +206,23 @@
     link = await H9.net.join(code, wearable(look), (m) => { if (!over) receive(m); }, (why) => { if (!over && session) leave(why); });
     session = { room: null, online: true, send: (m) => link.send(m), close() { over = true; link.close(); } };
   }
+  // Online hra je jen pro přihlášené přes Kamosféru, bez účtu se hraje jen s boty. Hlídá to i databáze (migrace 008).
+  // Když účty nejsou zapnuté (prázdný cloud-config.js), spojuje PeerJS a přihlásit se není kde.
+  const LOGIN = 'Online hra je jen pro přihlášené. Přihlas se v Účtu přes Kamosféru.';
+  async function mayGoOnline() {
+    if (!H9.cloud.on) return true;
+    $('menumsg').textContent = 'Kontroluji přihlášení…';
+    try {
+      if (await H9.cloud.signedIn()) { $('menumsg').textContent = ''; return true; }
+      $('menumsg').textContent = LOGIN;
+      H9.account.openLogin('Online hra je jen pro přihlášené. Přihlas se přes Kamosféru.');
+    } catch (err) { $('menumsg').textContent = err && err.message ? err.message : 'Spojení se nepovedlo.'; }
+    return false;
+  }
+  async function online(fn, text) {
+    if (connecting || session) return;
+    if (await mayGoOnline()) connect(fn, text);
+  }
   async function connect(fn, text) {
     if (connecting || session) return;
     connecting = true;
@@ -1704,12 +1721,12 @@
     document.querySelectorAll('[data-emote]').forEach((b) => b.addEventListener('click', () => { emote(Number(b.dataset.emote)); b.blur(); }));
     const click = (id, fn) => $(id).addEventListener('click', () => { $(id).blur(); fn(); });
     click('solo', () => connect(() => hostGame(false), ''));
-    click('create', () => connect(() => hostGame(true), 'Vytvářím místnost…'));
+    click('create', () => online(() => hostGame(true), 'Vytvářím místnost…'));
     $('joinform').addEventListener('submit', (e) => {
       e.preventDefault();
       const code = H9.net.cleanCode($('code').value);
       if (code.length !== 6) { $('menumsg').textContent = 'Kód má 6 znaků.'; return; }
-      connect(() => joinGame(code), 'Připojuji se…');
+      online(() => joinGame(code), 'Připojuji se…');
     });
     click('b-wardrobe', openWardrobe);
     click('b-settings', openSettings);
@@ -1935,6 +1952,7 @@
     // Veřejné hry: seznam místností a připojení kliknutím
     H9.rooms.start({
       inMenu: () => !session && !connecting,
+      mayGoOnline,
       join(code) {
         if (session || connecting) return;
         $('code').value = H9.net.cleanCode(code);

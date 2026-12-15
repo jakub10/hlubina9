@@ -54,6 +54,7 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
 | `supabase/test-mapy.sql` | zkouška zveřejnění a hodnocení map nanečisto (spouští se za migrací 004) | – | – |
 | `supabase/test-verejne-hry.sql` | zkouška seznamu veřejných her nanečisto (spouští se za migrací 005) | – | – |
 | `supabase/test-kamosfera.sql` | zkouška kámošů a bodů z Kamosféry nanečisto (spouští se za migrací 006) | – | – |
+| `supabase/test-online.sql` | zkouška kanálu místnosti nanečisto: nepřihlášený a anonymní účet neprojdou, přihlášený ano (spouští se za migrací 008) | – | – |
 | `tools/vercel-config.js` | vytvoří `vercel.json` s bezpečnostními hlavičkami | – | ✓ |
 | `tools/catalog-sql.js` | vytvoří `supabase/catalog.sql` z `catalog.js` | – | ✓ |
 | `tools/vykon.js` | změří výkon ve vlastním Chromu na pozadí: FPS, počet kreslení, záseky (`node tools/vykon.js [složka] [kam uložit obrázky]`) | – | ✓ |
@@ -184,7 +185,7 @@ node tests/run.js
   aspoň na 30 zápasech a nezapomeň, že lidé hrají jinak než boti.
 - `game.js`, `net.js`, `world.js`, `robots.js` a minihry testy nekontrolují. Vyzkoušej je
   v prohlížeči přes místní server: přípravnu, šatník, nastavení, kolo, poradu, konec a návrat.
-- Online změny zkus ve dvou kartách včetně špatného kódu a odchodu hosta i hostitele.
+- Online změny zkus ve dvou kartách (dva přihlášené účty) včetně špatného kódu a odchodu hosta i hostitele.
 - `index.html#debug` zpřístupní `H9.debug` a `H9.debugAccount(profil, věci)` (falešné přihlášení
   jen pro zkoušení vzhledu, nic nepošle do databáze). Bez `#debug` je nezveřejňuj.
 
@@ -258,6 +259,10 @@ node tests/run.js
   Porada nebo konec kola scénu nezruší, jen zrychlí (`cut.hurry`), klepnutí nebo Esc ji přeskočí. Při omezeném pohybu v počítači se netřese ani nebliká.
 - **Menu v kole:** `openPause` v `game.js` (tlačítko vlevo nahoře nebo Esc, když není nic otevřené). Hra při něm běží dál.
 - **Cizí lidé:** před prvním otevřením Veřejných her a před prvním zveřejněním místnosti se ptá `H9.rooms.consent` (`rooms.js`).
+- **Online jen pro přihlášené:** bez účtu se hraje jen s boty. Vytvořit, Připojit a Veřejné hry jdou přes `mayGoOnline()`
+  v `game.js` (`H9.cloud.signedIn()`, jinak `H9.account.openLogin`). Nové online tlačítko musí jít taky přes ni, hlídá to test.
+  Zámek je i v databázi (migrace 008: kanál místnosti jen pro `authenticated`, ne anonymní účet).
+  Online proto zkoušej se dvěma přihlášenými účty. Nepřihlášená karta se nespojí ani obejitím menu.
 - **Uvolňuj paměť:** co vznikne během hry, musí mít `dispose()`. Díly v `sharedParts()`
   jsou společné, ty neuvolňuj.
 - **PeerJS a supabase-js:** při změně verze změň URL i SRI a vytvoř znovu `vercel.json`. Spojení musí zůstat `serialization: 'json'`

@@ -95,8 +95,9 @@
     try { localStorage.setItem(KEY, '1'); } catch (e) { /* bez ukládání se příště zeptá znovu */ }
     if (then) then();
   }
-  function open() {
-    if (!hooks.inMenu()) return;
+  // Seznam je jen pro přihlášené: bez účtu se hraje jen s boty (mayGoOnline v game.js ukáže proč)
+  async function open() {
+    if (!hooks.inMenu() || !(await hooks.mayGoOnline())) return;
     if (!agreed()) { consent(open); return; }
     $('rooms').hidden = false;
     $('roomlist').replaceChildren(el('p', 'rm-empty', 'Načítám…'));

@@ -15,13 +15,13 @@ podmořskou stanici. Sabotéři jim zhasínají lucerny a posádka je musí odha
 
 ## 2. Cíle
 
-1. Online hra bez účtů a bez vlastního herního serveru, stačí kód místnosti.
+1. Online hra bez vlastního herního serveru, stačí kód místnosti. Online hrají jen přihlášení přes Kamosféru.
 2. Přípravna, kde se hráči sejdou, upraví si robota a hostitel nastaví hru.
 3. Role, které mění způsob hraní a dají se zapnout nebo vypnout.
 4. Upravený klient hosta nesmí měnit pravidla ani zjistit cizí role.
 5. Hra se přizpůsobí i slabší grafice.
 
-6. Účty se statistikami a dobrovolným žebříčkem. Hra jde dál hrát i bez účtu.
+6. Účty se statistikami a dobrovolným žebříčkem. S boty jde hrát i bez účtu.
 
 **Mimo verzi 3:** veřejný seznam místností, hlasový chat, návrat do rozehraného kola
 a převzetí místnosti jiným hostitelem.
@@ -85,8 +85,8 @@ Mód volí hostitel v nastavení (skupina Mód). Ke každému módu patří vlas
 - **Upozornění na cizí lidi:** před prvním vstupem do veřejných her a před prvním zveřejněním místnosti hra nabídne i hraní přes kód.
 - **Veřejné hry (menu):** seznam místností, které hostitel v nastavení přepnul na Veřejná (Místnost → Kdo se může
   připojit, výchozí je Soukromá). Každá místnost je jeden řádek: mapa, přezdívka zakladatele, hráčů z kolika,
-  počet sabotérů (lovců) a tlačítko Připojit (Plno / Hraje se). Seznam vidí i hráč bez účtu, veřejnou hru založí
-  jen přihlášený hráč (jedna na účet). Hostitel místnost obnovuje každých 20 s a při změně, bez ozvání zmizí po 75 s.
+  počet sabotérů (lovců) a tlačítko Připojit (Plno / Hraje se). Seznam otevře jen přihlášený hráč a veřejnou hru
+  založí taky jen přihlášený (jedna na účet). Hostitel místnost obnovuje každých 20 s a při změně, bez ozvání zmizí po 75 s.
 
 Když hráče někdo zhasne, uvidí krátkou 3D scénu (5 s): robot, který ho zhasl, vyjde z tmavé chodby, vyšle jiskru, hráčova lucerna zhasne a robot se převrátí. Jde přeskočit, při poradě se zrychlí.
 Kliknutím jde přeskočit.
@@ -130,6 +130,9 @@ Rozsahy a výchozí hodnoty jsou jen v `js/config.js`.
 
 ## 7. Online hra
 
+- **Jen pro přihlášené.** Bez účtu se hraje jen s boty. Vytvořit online hru, Připojit se a Veřejné hry nepřihlášenému
+  napíšou „Online hra je jen pro přihlášené…“ a otevřou okno Účet. Databáze to hlídá taky: kanál místnosti pustí jen
+  přihlášeného hráče, ne anonymní účet (migrace 008, zkouška `supabase/test-online.sql`).
 - Spojení WebRTC. Navázat ho pomůže kanál Supabase Realtime (bez Supabase server PeerJS).
   Nabídky spojení jsou šifrované, takže z kanálu nejde vyčíst IP adresy. Hostitel počítá celé kolo.
 - Hra nemá vlastní TURN server. V sítích, kde přímé spojení nejde, se hráči nespojí.

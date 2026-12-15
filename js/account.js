@@ -384,6 +384,13 @@
       if (back) { $('account').hidden = false; paint(); say(back); }
     },
     canInvite: () => !!(cloud.on && me && profile),
+    // Okno Účet s vysvětlením, proč je potřeba se přihlásit (online hra je jen pro přihlášené)
+    openLogin(text) {
+      $('account').hidden = false;
+      paint();
+      say(text);
+      if (!cloud.user) $('kamosfera').focus();
+    },
     openFriends() {
       if (!profile) return;
       tab = 'friends';
