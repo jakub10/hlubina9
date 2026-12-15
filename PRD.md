@@ -172,7 +172,8 @@ Rozsahy a výchozí hodnoty jsou jen v `js/config.js`.
 - **Tvary místností:** zkosené rohy, výklenky a tvar L.
 - **Menu v kole:** pokračovat, moje role, zvuk, odejít (s otázkou, hostitel vidí, že hra skončí všem). Hra mezitím běží dál.
   Klepnutím na název role se její popis ukáže znovu.
-- **Mobil:** klávesy se neukazují, dlouhý seznam úkolů se posouvá a nezakrývá joystick. Akční tlačítka jsou výš, dole vpravo je plocha na otáčení pohledu.
+- **Mobil:** klávesy se neukazují, dlouhý seznam úkolů se posouvá a nezakrývá joystick (na malém telefonu na šířku je joystick menší). Akční tlačítka jsou výš, dole vpravo je plocha na otáčení pohledu.
+- **Pomalé načítání:** když se 3D nenačte do 20 s nebo vůbec, tlačítko „Hrát s boty“ nabídne „zkusit znovu“ (znovu načte stránku). Když načítání mezitím doběhne, tlačítko je zase normální.
 
 ## 10. Bezpečnost a soukromí
 

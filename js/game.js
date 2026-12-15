@@ -1663,15 +1663,16 @@
       if (document.pointerLockElement === view && !busy()) turnCamera(e.movementX, e.movementY, 0.0022);
     });
 
+    // k = velikost joysticku proti běžným 130 px (na nízké obrazovce je menší, viz konec style.css)
     const pad = $('stick'), knob = pad.firstElementChild;
-    const setStick = (x, y) => {
+    const setStick = (x, y, k = 1) => {
       const len = Math.max(1, Math.hypot(x, y));
       stick.x = x / len; stick.y = y / len;
-      knob.style.transform = `translate(${stick.x * 38}px, ${stick.y * 38}px)`;
+      knob.style.transform = `translate(${stick.x * 38 * k}px, ${stick.y * 38 * k}px)`;
     };
     const padMove = (e) => {
-      const r = pad.getBoundingClientRect();
-      setStick((e.clientX - r.left - r.width / 2) / 50, (e.clientY - r.top - r.height / 2) / 50);
+      const r = pad.getBoundingClientRect(), k = r.width / 130 || 1;
+      setStick((e.clientX - r.left - r.width / 2) / (50 * k), (e.clientY - r.top - r.height / 2) / (50 * k), k);
     };
     // Plocha dole vpravo: tažením se otáčí pohled (tam, kde dřív byla tlačítka)
     const lp = $('lookpad');

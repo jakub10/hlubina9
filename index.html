@@ -313,6 +313,11 @@ game.time() · game.random() · game.pick(seznam) · game.stations</pre></detail
   <script src="js/game.js"></script>
   <!-- Modul je přímo tady: samostatný soubor modulu by přes file:// nešel načíst. -->
   <script type="module">
+    // Když se 3D nenačte do 20 s nebo vůbec, tlačítko nabídne nový pokus (stránka se načte znovu).
+    // Načítání mezitím běží dál, a když doběhne, tlačítko je zase normální „Hrát s boty“.
+    const solo = document.getElementById('solo');
+    const retry = (text) => { solo.textContent = text; solo.disabled = false; solo.onclick = () => location.reload(); };
+    const slow = setTimeout(() => retry('Načítání trvá dlouho – zkusit znovu'), 20000);
     try {
       const THREE = await import('three');
       const load = (p) => import('three/addons/' + p);
@@ -322,10 +327,13 @@ game.time() · game.random() · game.pick(seznam) · game.stations</pre></detail
         load('postprocessing/ShaderPass.js'), load('shaders/FXAAShader.js'),
         load('utils/BufferGeometryUtils.js'),
       ]);
+      clearTimeout(slow);
+      solo.onclick = null;
       window.H9.start(THREE, Object.assign({}, ...parts));
     } catch (err) {
+      clearTimeout(slow);
       console.error(err);
-      document.getElementById('solo').textContent = 'Nepodařilo se načíst 3D – zkontroluj internet';
+      retry('Nepodařilo se načíst 3D – zkusit znovu');
     }
   </script>
 </body>

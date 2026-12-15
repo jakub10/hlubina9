@@ -759,3 +759,10 @@ body.cut :is(#hud, #play, #meeting, #end, #toasts, #vignette) { visibility: hidd
   .vote { padding: 4px 8px; }
   .vote .lamp { width: 26px; height: 26px; }
 }
+/* Malý mobil na šířku (výška do 360 px): menší joystick níž, aby nad ním zůstaly vidět aspoň dva úkoly.
+   Pohyb páčky se v game.js přepočítá podle šířky joysticku. */
+@media (pointer: coarse) and (max-height: 360px) {
+  #stick { width: 104px; height: 104px; bottom: 14px; }
+  #stick i { left: 28px; top: 28px; width: 44px; height: 44px; }
+  #tasks { --dole: calc(126px + env(safe-area-inset-bottom)); }
+}

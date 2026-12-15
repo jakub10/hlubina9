@@ -244,10 +244,13 @@ node tests/run.js
 - **Texty a názvy místností:** název místnosti nikdy nepiš do textu napevno, na vlastní mapě je jiný. Poplach skládá `sabotageText(typ)`,
   místnost opravy vrací `fixRoom(typ)` (oboje `sim.js`).
 - **Dotyk:** klávesy se na dotykové obrazovce neukazují: v `game.js` podle `touch()`, v `index.html` třídou `pc`.
-  Seznam úkolů má místo určené proměnnými `--nahore` a `--dole` (konec `style.css`), posouvá se jen `ul`. Po změně HUD zkus 844 × 390, 390 × 844 i 320 × 568.
+  Seznam úkolů má místo určené proměnnými `--nahore` a `--dole` (konec `style.css`), posouvá se jen `ul`. Po změně HUD zkus 844 × 390, 390 × 844, 320 × 568 i 568 × 320.
+  Na výšce do 360 px je joystick menší (konec `style.css`), `padMove` v `game.js` počítá pohyb páčky podle jeho šířky.
   Porada zakrývá celý HUD, proto má v záhlaví vlastní tlačítko Menu (`meet-menu`), na mobilu není Esc.
   Na nízké obrazovce (výška do 500 px, mobil na šířku) mají okna místo velkého rámu z obrázků jen kovový trup s nýty
   (konec `style.css`), jinak by mapa, porada i minihry byly drobné.
+- **Načítání:** modul na konci `index.html` po 20 s nebo při chybě přepne tlačítko `solo` na „zkusit znovu“ (`location.reload`).
+  Když 3D doběhne později, `onclick` smaže a spustí hru. Po úpravě modulu spusť `node tools/vercel-config.js` (otisk skriptu v CSP).
 - **Barvy jmen:** jméno robota na tmavém pozadí barvi přes `textHex()` v `game.js` (tmavé barvy jako Půlnoční zesvětlí).
 - **Scéna po zhasnutí:** `cutscene.js` má vlastní scénu a kameru, `frame()` ji kreslí místo stanice (`showZapped`, `stepZapped` v `game.js`).
   Vidí ji jen zhaslý a smí ukázat jen to, co přišlo v události `zapped` (vzhled toho, kdo zhasl). Kulisu staví `world.stage()`.
