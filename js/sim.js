@@ -326,7 +326,8 @@
       if (this.lift && this.lift.id === v.id) this.lift = null;
       if (inVent(v)) this.ventOut(v);
       if (k) k.kills++;
-      this.bodies.push({ id: 'b' + this.nextId++, victim: v.id, level: v.level, x: v.x, z: v.z, yaw: v.yaw, room: this.room(v) });
+      // t = čas zhasnutí, jen pro boty na poradě (fast() z těla posílá jen polohu a oběť)
+      this.bodies.push({ id: 'b' + this.nextId++, victim: v.id, level: v.level, x: v.x, z: v.z, yaw: v.yaw, room: this.room(v), t: this.time });
       this.sound('zap', v, 8);
       // Animace zhasnutí u oběti: vzhled toho, kdo ji zhasl (zhaslý to stejně viděl na vlastní oči)
       this.events.push({ to: [v.id], ev: { k: 'zapped', by: k ? k.look : null } });
@@ -658,8 +659,14 @@
           said.push([p, 'POZOR! Záznam útoku. Útočník: ' + name(p.witness) + '!']);
           suspect(p.witness, 50, p);
         } else {
+          // Kdo byl v místnosti zhaslého robota právě ve chvíli útoku (body.t)
+          const atKill = body && Object.entries(p.seen).filter(([id, s]) => id !== body.victim && this.byId.get(id).alive
+            && s.room === body.room && Math.abs(s.t - body.t) < 6).sort((a, b) => Math.abs(a[1].t - body.t) - Math.abs(b[1].t - body.t))[0];
           const close = body && recent.find(([, s]) => s.room === body.room);
-          if (close) {
+          if (atKill) {
+            said.push([p, 'Záznam: ' + name(atKill[0]) + ' byl ve chvíli útoku tady: ' + body.room + '.']);
+            suspect(atKill[0], 22, null);
+          } else if (close) {
             said.push([p, 'Záznam: ' + name(close[0]) + ', místo: ' + body.room + '.']);
             suspect(close[0], 12, null);
           } else if (recent.length) said.push([p, 'Záznam: ' + this.room(p) + '. Poblíž: ' + name(pick(recent)[0]) + '.']);

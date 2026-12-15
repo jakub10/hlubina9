@@ -33,7 +33,7 @@ a převzetí místnosti jiným hostitelem.
 3. **Odpočet 5 s:** hostitel ho může zrušit. Zruší ho i změna nastavení, příchod nebo
    odchod hráče a zrušená připravenost.
 4. **Kolo:** ukáže se role, pak úkoly, schopnosti, sabotáže a porady.
-5. **Konec:** výsledek a role všech. Hostitel vrátí všechny do přípravny.
+5. **Konec:** výsledek a role všech, vítězové mají pohár. Hostitel vrátí všechny do přípravny.
 
 ## 4. Role
 
@@ -99,6 +99,8 @@ Kliknutím jde přeskočit.
 - **Zhaslý hráč** je signál: živí ho nevidí, plní dál úkoly a píše si jen s ostatními zhaslými.
 - **Porada:** chat, jedno podezření a jeden hlas na živého hráče. Hlasy jsou do konce tajné.
   Při remíze nikdo neodchází.
+- **Boti na poradě** řeknou, co viděli: útok, kdo byl v místnosti zhaslého robota ve chvíli útoku,
+  nebo kdo byl poblíž. Hlasují pro toho, koho podezírají nejvíc, jinak hlasování přeskočí.
 - **Běh** spotřebovává energii. Hlídá ji klient, hostitel hlídá nejvyšší rychlost.
 - **Když hráč odejde z kola,** převezme jeho robota autopilot.
 

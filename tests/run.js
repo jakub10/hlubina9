@@ -201,6 +201,20 @@ test('hlasování: jeden hlas, remíza, konec hry a tajný tým', () => {
   run(s, 1); eq([s.slow('p1').meeting.out, s.slow('p1').meeting.outTeam], ['p0', null]);
   run(s, 6); eq(s.result.winner, 'crew');
 });
+test('bot na poradě řekne, kdo byl u útoku, a tělo neprozradí čas zhasnutí', () => {
+  const s = makeSim(['sab', 'crew', 'crew', 'crew', 'crew']), [k, w, v] = s.ps;
+  run(s, 2);
+  s.zap(k, v);
+  const body = s.bodies[0];
+  put(s.ps[3], { level: body.level, x: body.x + 1, z: body.z });
+  eq(s.fast('p3').b[0].length, 6, 'tělo posílá jen polohu a oběť');
+  w.bot = true;
+  w.seen = { [k.id]: { t: body.t + 1, room: body.room }, p4: { t: body.t - 20, room: body.room } };
+  s.startMeeting(s.ps[3], body);
+  const line = s.meeting.said.find(([p]) => p === w);
+  ok(line && line[1].includes(k.look.name) && line[1].includes('ve chvíli útoku') && !line[1].includes(s.ps[4].look.name),
+    'bot neřekl, kdo byl u útoku: ' + (line && line[1]));
+});
 test('zhaslí nehlasují, nezvoní a jejich chat živí nevidí', () => {
   const s = makeSim(['sab', 'crew', 'crew', 'crew', 'crew']);
   s.ps[1].alive = false;
