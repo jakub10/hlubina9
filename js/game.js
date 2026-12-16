@@ -476,7 +476,8 @@
       o.updateMatrix();
       itemMesh[it[1]].setMatrixAt(n[it[1]]++, o.matrix);
     }
-    for (const k in itemMesh) { itemMesh[k].count = n[k]; itemMesh[k].instanceMatrix.needsUpdate = true; }
+    // Prázdný InstancedMesh se schová: i bez kusů by three.js každý snímek nastavoval jeho program
+    for (const k in itemMesh) { const m = itemMesh[k]; m.count = n[k]; m.visible = n[k] > 0; if (n[k]) m.instanceMatrix.needsUpdate = true; }
   }
   function showTrail(pts) {
     const o = new T.Object3D();

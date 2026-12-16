@@ -24,6 +24,22 @@
     return made;
   };
 
+  // Vlastní obal společného tvaru pro jeden InstancedMesh: data v paměti zůstanou stejná (sdílená),
+  // ale three.js si nastavení atributů (VAO) pamatuje podle tvaru. Když dva InstancedMeshe sdílí
+  // tvar i program, přenastavuje ho při každém kreslení, a to na Intel HD stojí čas každý snímek.
+  H9.shareGeo = function (T, geo) {
+    const own = new T.BufferGeometry();
+    own.setIndex(geo.index);
+    for (const k in geo.attributes) own.setAttribute(k, geo.attributes[k]);
+    return own;
+  };
+  // Uvolní jen obal. Společná data tvaru musí zůstat, používají je další díly.
+  H9.unshareGeo = function (own) {
+    own.index = null;
+    own.attributes = {};
+    own.dispose();
+  };
+
   H9.buildWorld = function (T, scene) {
     const d = H9.data, { wx, wz } = d;
     const time = { value: 0 };
@@ -1018,10 +1034,11 @@
     // Stěny a podlahy se nejdřív nakreslí jen do hloubky (bez barev). Grafika pak nemusí
     // počítat světlo na věcech, které jsou za zdí.
     const depthOnly = new T.MeshBasicMaterial({ colorWrite: false });
+    let ownGeos = [];                                        // obaly tvarů vlastní mapy (uvolní se s ní)
     function flush() {
       for (const [k, list] of parts) {
         const [where, geo, mat] = k.split('|');
-        let shape = G[geo];
+        let shape;
         if (mat === 'panel' || mat === 'floor') {              // stejný tvar, navíc jen údaje o tmavých koutech
           shape = new T.BufferGeometry().copy(G[geo]);
           shape.setAttribute('aAo', new T.InstancedBufferAttribute(new Float32Array(list.flatMap((p) => p.ao || [0, 0, 0, 0])), 4));
@@ -1033,6 +1050,9 @@
           });
           shape.setAttribute('aTile', new T.InstancedBufferAttribute(new Float32Array(tiles), 2));
           if (where === 'custom') lidGeos.push(shape);         // uvolní se s vlastní mapou
+        } else {
+          shape = H9.shareGeo(T, G[geo]);                      // vlastní obal, viz H9.shareGeo
+          if (where === 'custom') ownGeos.push(shape);
         }
         const im = new T.InstancedMesh(shape, M[mat], list.length);
         list.forEach((p, i) => { im.setMatrixAt(i, p.m); im.setColorAt(i, p.c); });
@@ -1041,7 +1061,7 @@
         const group = groups[where === 'station' ? 'base' : where];
         group.add(im);
         if (mat === 'panel' || mat === 'floor') {
-          const pre = new T.InstancedMesh(G[geo], depthOnly, 0);
+          const pre = new T.InstancedMesh(shape, depthOnly, 0);   // stejný tvar, jiný program = vlastní VAO
           pre.instanceMatrix = im.instanceMatrix;              // stejná místa, žádná paměť navíc
           pre.count = list.length;
           pre.frustumCulled = false;
@@ -1162,8 +1182,11 @@
     manta.add(new T.Mesh(rayShape, mantaMat));
     const mBody = new T.Mesh(G.ballBig, mantaMat); mBody.scale.set(1.6, 0.7, 4); manta.add(mBody);
     const mTail = new T.Mesh(G.cone, mantaMat); mTail.scale.set(0.25, 5, 0.25); mTail.rotation.x = Math.PI / 2; mTail.position.z = 4; manta.add(mTail);
+    // Stejný materiál jako M.alive, ale vlastní: když jeden materiál kreslí InstancedMesh i obyčejný díl,
+    // three.js mu při každém přepnutí znovu hledá program (drahé na slabém procesoru)
+    const aliveSolo = M.alive.clone();
     for (let i = 0; i < 8; i++) {
-      const s = new T.Mesh(G.ball, M.alive);
+      const s = new T.Mesh(G.ball, aliveSolo);
       s.scale.setScalar(0.14); s.position.set(i % 2 ? 0.45 : -0.45, -0.25, -1.4 + i * 0.4);
       manta.add(s);
     }
@@ -1180,9 +1203,11 @@
     groups.base.add(holo);
 
     const padGeo = new T.CylinderGeometry(0.98, 0.98, 0.12, 24), padRing = new T.TorusGeometry(0.85, 0.03, 8, 32);
+    const padMetal = M.metal.clone();                       // vlastní kopie kovu, důvod viz aliveSolo
+    padMetal.onBeforeCompile = M.metal.onBeforeCompile;
     const padMat = new T.MeshBasicMaterial({ color: new T.Color(0x7fe8ff).multiplyScalar(1.6) });
     const makePads = (target) => [0, 6].map((y) => {
-      const m = new T.Mesh(padGeo, M.metal);
+      const m = new T.Mesh(padGeo, padMetal);
       m.position.set(d.LIFT.x, y - 0.06, d.LIFT.z);
       const r = new T.Mesh(padRing, padMat);
       r.rotation.x = Math.PI / 2; r.position.y = 0.08;
@@ -1206,6 +1231,8 @@
       }
       lidGeos.forEach((geo) => geo.dispose());
       lidGeos = [];
+      ownGeos.forEach(H9.unshareGeo);
+      ownGeos = [];
       lamps.length = baseLamps;
       const custom = !!d.mapKey;
       groups.base.visible = !custom;
@@ -1286,6 +1313,7 @@
     const trail = new T.InstancedMesh(new T.ShapeGeometry(chevron).rotateX(-Math.PI / 2),
       new T.MeshBasicMaterial({ color: 0xff5a4a, transparent: true, opacity: 0.9, depthWrite: false }), TRAIL_MAX);
     trail.count = 0;
+    trail.visible = false;                                   // prázdný InstancedMesh by stál kreslení i tak
     trail.frustumCulled = false;
     trail.renderOrder = 6;
     groups.station.add(trail);
@@ -1302,7 +1330,7 @@
       get hatchLids() { return hatchLids; },
       loadMap() { loadMap(); for (const p of pool) { p.lamp = null; p.light.intensity = 0; } },
       // Body cesty k opravě [{ x, y, z, yaw }], nebo prázdné pole
-      setTrail(pts) { trailPts = pts.slice(0, TRAIL_MAX); trail.count = trailPts.length; },
+      setTrail(pts) { trailPts = pts.slice(0, TRAIL_MAX); trail.count = trailPts.length; trail.visible = trail.count > 0; },
       // Kde opravit sabotáž ({ level, px, pz } z data.FIXES), nebo null
       setBeacon(p) {
         beacon.visible = !!p;
@@ -1415,7 +1443,8 @@
           bubbleMesh.setMatrixAt(i, tmp.matrix);
         });
         bubbleMesh.count = bubbles.length;
-        bubbleMesh.instanceMatrix.needsUpdate = true;
+        bubbleMesh.visible = bubbles.length > 0;
+        if (bubbles.length) bubbleMesh.instanceMatrix.needsUpdate = true;
       },
     };
     groups.lobby.visible = false;

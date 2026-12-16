@@ -399,7 +399,9 @@
       return new T.MeshLambertMaterial({ map: tex, transparent: true });
     }), 0));
     // Tři nohy se kreslí najednou (InstancedMesh). spin a hip jen počítají, kde která noha je.
-    const legMesh = new T.InstancedMesh(S.leg, S.steel, 3);
+    // Vlastní obal společného tvaru nohy (H9.shareGeo ve world.js): jinak by se kreslení nohou všech robotů přepínalo
+    const legGeo = H9.shareGeo(T, S.leg);
+    const legMesh = new T.InstancedMesh(legGeo, S.steel, 3);
     legMesh.boundingSphere = new T.Sphere(new T.Vector3(0, 0.4, 0), 1.2);   // i s rozkročenýma nohama
     lean.add(legMesh);
     solid.push(legMesh);
@@ -488,6 +490,7 @@
         g.removeFromParent();
         own.forEach((geo) => geo.dispose());
         legMesh.dispose();
+        H9.unshareGeo(legGeo);                               // jen obal, tvar S.leg je společný
         [coreMat, glassMat, tag.material].forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });   // ostatní materiály jsou společné
       },
     };
