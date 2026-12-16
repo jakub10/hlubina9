@@ -106,6 +106,10 @@
 
   // ---------- hrany (stěny, okna, zábradlí, průchody) ----------
   let edges, near, solidWalls;
+  // Hrany u buňky: pole podle patra a buňky (i o jednu za okrajem mapy). Rychlejší než klíč z textu,
+  // počítá se to v každém kroku robotů i při stavbě navigace.
+  const NW = W + 2, ND = D + 2;
+  const nearAt = (L, cx, cz) => (L >= 0 && L < LEVELS && cx >= -1 && cz >= -1 && cx <= W && cz <= D) ? (L * ND + cz + 1) * NW + cx + 1 : -1;
   // U vlastních map je rampa otevřená jen na koncích: dole do dolního patra, nahoře do horního.
   function rampEndOk(L, a, b, x, z, vertical) {
     const id = isRamp(a) ? a : isRamp(b) ? b : null;
@@ -137,9 +141,9 @@
     if (kind === 'open') return;
     if (kind === 'wall') solidWalls[L].push(e);
     for (const [cx, cz] of [[ax, az], [x, z]]) {
-      const k = L + ',' + cx + ',' + cz;
-      if (!near.has(k)) near.set(k, []);
-      near.get(k).push(e);
+      const k = nearAt(L, cx, cz);
+      if (!near[k]) near[k] = [];
+      near[k].push(e);
     }
   }
 
@@ -153,7 +157,7 @@
   function eachWall(L, x, z, fn) {
     const cx = cellX(x), cz = cellZ(z);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const list = near.get(L + ',' + (cx + dx) + ',' + (cz + dz));
+      const k = nearAt(L, cx + dx, cz + dz), list = k >= 0 ? near[k] : null;
       if (list) for (const e of list) if (fn(e)) return true;
     }
     return false;
@@ -174,12 +178,25 @@
     }
     return [x, z];
   }
+  // Je bod blíž než lim? Stejný výsledek jako Math.hypot(dx, dz) < lim, ale vzdálené věci odmítne
+  // levně: hypot nikdy není menší než větší ze dvou rozdílů.
+  const closer = (dx, dz, lim) => Math.abs(dx) < lim && Math.abs(dz) < lim && Math.hypot(dx, dz) < lim;
+  // Totéž co eachWall + onEdge + nearestOn, jen bez pomocných polí: volá se desetitisíckrát
+  // (stavba navigace při načtení, cesty a kroky robotů), na slabém procesoru to bylo znát.
   function blocked(L, x, z, r) {
     if (!walkable(L, x, z)) return true;
-    if (eachWall(L, x, z, (e) => { const [px, pz] = onEdge(e, x, z); return Math.hypot(x - px, z - pz) < r + 0.12; })) return true;
+    const cx = cellX(x), cz = cellZ(z), rw = r + 0.12;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const k = nearAt(L, cx + dx, cz + dz), list = k >= 0 ? near[k] : null;
+      if (list) for (const e of list) {
+        const px = e.vertical ? e.x0 : Math.max(e.x0, Math.min(e.x1, x)), pz = e.vertical ? Math.max(e.z0, Math.min(e.z1, z)) : e.z0;
+        if (closer(x - px, z - pz, rw)) return true;
+      }
+    }
     for (const p of props) if (p.L === L) {
-      const [px, pz, pr] = nearestOn(p, x, z);
-      if (Math.hypot(x - px, z - pz) < r + pr) return true;
+      if (p.r !== undefined) { if (closer(x - p.x, z - p.z, r + p.r)) return true; continue; }
+      const px = Math.max(p.x - p.hx, Math.min(p.x + p.hx, x)), pz = Math.max(p.z - p.hz, Math.min(p.z + p.hz, z));
+      if (closer(x - px, z - pz, r)) return true;
     }
     return false;
   }
@@ -463,7 +480,7 @@
     }
     links.forEach(([a, b]) => { open.add(a + '|' + b); open.add(b + '|' + a); });
 
-    edges = []; near = new Map(); solidWalls = Array.from({ length: LEVELS }, () => []);   // plné stěny pro viditelnost
+    edges = []; near = new Array(LEVELS * NW * ND).fill(null); solidWalls = Array.from({ length: LEVELS }, () => []);   // plné stěny pro viditelnost
     for (let L = 0; L < LEVELS; L++) {
       for (let z = 0; z <= D; z++) for (let x = 0; x <= W; x++) {
         if (z < D) addEdge(L, x, z, true);
