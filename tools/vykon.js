@@ -137,7 +137,8 @@ async function main() {
     }
     console.log('průměr: se září ' + total[0].toFixed(1) + ' ms a ' + total[1].toFixed(0) + ' kreslení, bez záře ' + total[2].toFixed(1) + ' ms a ' + total[3].toFixed(0) + ' kreslení');
     console.log(errors.length ? 'Chyby ve stránce:\n  ' + [...new Set(errors)].join('\n  ') : 'Chyby ve stránce: žádné');
-    try { await cdp('Browser.close'); } catch (e) { /* už se zavřel */ }
+    // Chrome na Browser.close někdy neodpoví, proto se čeká nejvýš 3 s a pak se ukončí natvrdo (finally)
+    try { await Promise.race([cdp('Browser.close'), wait(3000)]); } catch (e) { /* už se zavřel */ }
   } finally { chrome.kill(); srv.close(); }
 }
 main().then(() => process.exit(0), (e) => { console.error(e.message); process.exit(1); });
