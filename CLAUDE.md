@@ -224,7 +224,11 @@ node tests/run.js
   - stěny a podlahy se nejdřív kreslí jen do hloubky (`depthOnly` ve `flush()`),
   - díly se stejným materiálem spojuje `H9.mergeByMat` (`world.js`), díl s vlastním pohybem označ `userData.wave`,
   - materiály robotů se stejným vzhledem jsou společné (`sharedMat`), **neměň je a neuvolňuj**,
-  - `warmUp()` v `game.js` připraví programy grafiky už v menu. Nový druh materiálu dej i do jeho vzorků,
+  - `warmUp()` v `game.js` skládá programy grafiky na pozadí (`compileAsync`), hra se spustí až v `ready()`.
+    Nový druh materiálu dej i do jeho vzorků,
+  - InstancedMeshe nesdílí jeden tvar (`H9.shareGeo`) a materiál nekreslí InstancedMesh i obyčejný díl zároveň:
+    three.js by jinak každý snímek přenastavoval kreslení. Prázdný InstancedMesh schovej (`visible = false`),
+  - kolize pro boty a navigaci (`blocked` v `data.js`) se volají statisíckrát, drž je bez nových objektů a `Math.hypot`,
   - `adaptQuality` sníží kvalitu po dvou špatných měřeních (i při pěkné grafice) a po klidné chvíli ji vrací,
   - chyby v shaderech se hlásí jen s `#shadery` v adrese (kontrola brzdí start).
 - **Vzhled 3D světa:** cílem je tmavý odřený kov jako rámy oken (`img/okno-*`), ne čisté tvary z 3D programu.

@@ -1816,23 +1816,56 @@
       resize();
     }
   }
-  // Připraví programy pro grafiku už v menu. Jinak se skládají až ve chvíli, kdy se věc poprvé
+  // Připraví programy pro grafiku už při načítání. Jinak se skládají až ve chvíli, kdy se věc poprvé
   // objeví, a přípravna i začátek kola se zaseknou. Vzoroví roboti zůstanou v paměti, aby se
-  // programy nezahodily.
+  // programy nezahodily. compileAsync nechá prohlížeč skládat programy na pozadí (i víc najednou),
+  // takže stránka mezitím nestojí a dokončí se zbytek načítání. Nejdřív se připraví programy pro
+  // kvalitu, se kterou hra začne (se září, nebo bez ní), druhé až po spuštění po malých dávkách:
+  // hodí se, jen když adaptQuality záři vypne nebo zapne. ready = hotovo, nejpozději po 20 s.
   function warmUp() {
     const samples = [[0, 0], [1, 2], [2, 8], [0, 10]].map(([pattern, hat]) => H9.makeRobot(T, { ...look, pattern, hat }));
     const group = new T.Group();
     samples.forEach((r) => group.add(r.group));
-    const build = (target) => {
+    // Dávky: díly scény (bez světel, ta se berou ze scény), vzoroví roboti a scéna po zhasnutí
+    const parts = [...scene.children.filter((o) => !o.isLight && !o.isCamera).map((o) => [o, scene]), [group, scene], [cut.scene, null]];
+    const build = (target, list) => {
       renderer.setRenderTarget(target);                      // se září a bez ní jsou programy jiné
-      renderer.compile(scene, camera);
-      renderer.compile(group, camera, scene);
-      renderer.compile(cut.scene, cut.camera);
+      const done = Promise.all(list.map(([o, lights]) => renderer.compileAsync(o, lights === null ? cut.camera : camera, lights)));
       renderer.setRenderTarget(null);
+      return done;
     };
-    build(composer.renderTarget1);
-    setTimeout(() => build(null), 300);
-    return samples;
+    const glow = store.get('quality') !== false;            // stejně jako setFancy: pěkná grafika začíná se září
+    const jobs = [build(glow ? composer.renderTarget1 : null, parts)];
+    if (glow) {
+      // Průchody záře a vyhlazení nejsou ve scéně: připraví se na pomocných scénách se stejnými materiály.
+      // OutputPass si nastavení doplní až při prvním kreslení, proto se nastaví stejně jako v něm.
+      const quad = new T.PlaneGeometry(2, 2);
+      const holder = (mats) => { const h = new T.Scene(); mats.forEach((m) => h.add(new T.Mesh(quad, m))); return h; };
+      const out = composer.passes.find((p) => p.material && p.material.name === 'OutputShader');
+      out.material.defines = {};
+      if (T.ColorManagement.getTransfer(renderer.outputColorSpace) === T.SRGBTransfer) out.material.defines.SRGB_TRANSFER = '';
+      if (renderer.toneMapping === T.ACESFilmicToneMapping) out.material.defines.ACES_FILMIC_TONE_MAPPING = '';
+      out.material.needsUpdate = true;
+      jobs.push(build(composer.renderTarget1, [[holder([bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial, out.material]), undefined]]));
+      jobs.push(build(null, [[holder([smooth.material]), undefined]]));   // vyhlazení kreslí rovnou na obrazovku
+    }
+    const first = Promise.all(jobs);
+    // Druhá sada po jednom materiálu (každý jen jednou), ať se menu nikdy nezasekne na dlouho
+    const later = [], seen = new Set();
+    for (const [root, lights] of parts) root.traverse((o) => {
+      const key = o.material && !Array.isArray(o.material) && o.material.uuid + (o.isInstancedMesh ? 'i' : '');
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      later.push([o, lights === null ? cut.camera : camera, lights === null ? cut.scene : lights]);
+    });
+    const other = glow ? null : composer.renderTarget1;
+    first.then(() => later.forEach(([o, cam, lights], i) => setTimeout(() => {
+      renderer.setRenderTarget(other);
+      renderer.compile(o, cam, lights);
+      renderer.setRenderTarget(null);
+    }, 3000 + i * 25)));
+    const ready = Promise.race([first, new Promise((ok) => setTimeout(ok, 20000))]);
+    return { samples, ready };
   }
 
   // Co se odráží v kovu a skle: tmavá místnost, teplé lampy na stropě a modré okno do moře.
@@ -1873,7 +1906,6 @@
     stage = { scene, camera };
     cut = H9.buildCutscene(T, world, snd);
     cut.scene.environment = scene.environment;
-    d.buildNav();
 
     torch = new T.SpotLight(0xd8f7ff, 0, 24, 0.5, 0.65, 1.4);
     torch.position.set(0.2, -0.15, 0);
@@ -1906,6 +1938,9 @@
     composer.addPass(new X.OutputPass());
     smooth = new X.ShaderPass(X.FXAAShader);
     composer.addPass(smooth);
+    // Scéna i světla jsou hotové: programy grafiky se začnou skládat na pozadí, než doběhne zbytek
+    warm = warmUp();
+    d.buildNav();
     buildWardrobe();
     buildSettings();
     bindControls();
@@ -1961,7 +1996,10 @@
       },
       toast: (text) => toast(text, 'friends', ''),
     });
-    warm = warmUp();
+    warm.ready.then(ready);
+  };
+  // Programy grafiky jsou připravené: kreslení a tlačítka hry se zapnou až teď
+  function ready() {
     renderer.setAnimationLoop(frame);
     $('solo').textContent = 'Hrát s boty';
     ['solo', 'create', 'join'].forEach((id) => { $(id).disabled = false; });
@@ -1977,5 +2015,5 @@
         lockQuality(level) { qLock = true; qLevel = level; resize(); },
       };
     }
-  };
+  }
 })();
