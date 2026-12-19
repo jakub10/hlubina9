@@ -243,9 +243,69 @@
   // Nastavení kola s módem: základ z přípravny, přes něj nastavení módu
   const modSettings = (settings, mod) => (mod ? cleanSettings({ ...settings, ...mod.settings, mode: mod.base }) : settings);
 
+  // ---------- přehrání kola (zprávy 'rp' od hostitele, až po konci kola) ----------
+  // Části přijdou ze sítě: složí se a zkontroluje se každé číslo i text. Cokoli divného = celé se zahodí.
+  const RP = { parts: 40, frames: 600, events: 800, players: 10 };
+  const RP_KINDS = ['z', 'm', 'c', 'v', 's', 'f', 'l', 'e'];
+  const RP_SABS = ['lights', 'flood', 'noise'];
+  const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+  // parts = zprávy 'rp' seřazené podle i. Vrátí { map, mode, len, dt, ps: [{ id, name, color, role }], fr, ev }, nebo null.
+  function cleanReplay(parts) {
+    if (!Array.isArray(parts) || !parts.length || parts.length > RP.parts) return null;
+    const n = parts.length, ev = [], fr = [];
+    let head = null;
+    for (let i = 0; i < n; i++) {
+      const p = parts[i];
+      if (!p || typeof p !== 'object' || p.i !== i || p.n !== n) return null;
+      if (i === 0) head = Object.hasOwn(p, 'h') && p.h && typeof p.h === 'object' ? p.h : null;
+      for (const [key, out, max] of [['ev', ev, RP.events], ['fr', fr, RP.frames]]) {
+        if (!Object.hasOwn(p, key)) continue;
+        if (!Array.isArray(p[key]) || out.length + p[key].length > max) return null;
+        out.push(...p[key]);
+      }
+    }
+    if (!head || head.v !== 1 || !Array.isArray(head.ps) || !head.ps.length || head.ps.length > RP.players) return null;
+    const len = head.len, np = head.ps.length;
+    if (typeof len !== 'number' || !Number.isFinite(len) || len < 0 || len > 36000 || !int(head.dt, 1, 64) || !int(head.mode, 0, 2)
+      || typeof head.map !== 'string' || head.map.length > 40) return null;
+    const ps = [];
+    for (const q of head.ps) {
+      if (!Array.isArray(q) || typeof q[0] !== 'string' || !q[0] || q[0].length > 24 || !int(q[2], 0, COLORS.length - 1)
+        || typeof q[3] !== 'string' || !/^[a-z][a-z0-9_]{0,23}$/.test(q[3])) return null;
+      ps.push({ id: q[0], name: cleanText(q[1], 12) || 'Robot', color: q[2], role: q[3] });
+    }
+    // Snímek: za každého robota patro, x·2, z·2 (stanice má 60 × 38 m) a stav 0–2
+    const frames = [];
+    for (const f of fr) {
+      if (!Array.isArray(f) || f.length !== np * 4) return null;
+      for (let j = 0; j < f.length; j += 4) {
+        if (!int(f[j], -1, 2) || !int(f[j + 1], -80, 80) || !int(f[j + 2], -60, 60) || !int(f[j + 3], 0, 2)) return null;
+      }
+      frames.push(f.slice());
+    }
+    if (!frames.length) return null;
+    const who = (v, min) => int(v, min, np - 1);
+    const events = [];
+    for (const e of ev) {
+      if (!Array.isArray(e) || typeof e[0] !== 'number' || !Number.isFinite(e[0]) || e[0] < 0 || e[0] > len + 1 || !RP_KINDS.includes(e[1])) return null;
+      const k = e[1], a = e.slice(2, 7);
+      let row = null;
+      if (k === 'z' && who(a[0], -1) && who(a[1], 0) && int(a[2], -1, 2) && int(a[3], -80, 80) && int(a[4], -60, 60)) row = a.slice(0, 5);
+      else if (k === 'm' && who(a[0], 0) && who(a[1], -1)) row = a.slice(0, 2);
+      else if (k === 'c' && who(a[0], 0)) row = [a[0], cleanText(a[1], 100), cleanText(a[2], 30)];
+      else if (k === 'v' && who(a[0], -2)) row = [a[0]];
+      else if ((k === 's' || k === 'f') && RP_SABS.includes(a[0])) row = [a[0]];
+      else if (k === 'l' && who(a[0], 0)) row = [a[0]];
+      else if (k === 'e') row = [cleanText(a[0], 120)];
+      if (!row) return null;
+      events.push([e[0], k, ...row]);
+    }
+    return { map: head.map, mode: head.mode, len, dt: head.dt, ps, fr: frames, ev: events };
+  }
+
   const api = {
     PROTOCOL: 5, MIN_PLAYERS: 4, ROLES, SETTINGS, ROLE_KEYS, PRESETS, LOOK, BOT_NAMES, MODES, WEAPONS, MOD_HOOKS,
-    cleanText, cleanLook, cleanSettings, dealRoles, shuffle, maxSaboteurs, roleMode, cleanMod, cleanRoleInfo, modSettings,
+    cleanText, cleanLook, cleanSettings, dealRoles, shuffle, maxSaboteurs, roleMode, cleanMod, cleanRoleInfo, modSettings, cleanReplay,
   };
   root.H9 = Object.assign(root.H9 || {}, { cfg: api });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

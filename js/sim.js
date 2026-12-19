@@ -31,6 +31,30 @@
     return (type === 'flood' && d.mapKey ? 'Voda stoupá!' : SABOTAGE[type]) + (room ? ' Oprava: ' + room : '');
   }
 
+  // Záznam kola pro přehrání po konci: polohy každou sekundu (nejvýš REC_FRAMES snímků, pak se zředí na půl),
+  // události a věty z porad. Odejde až po konci kola (room.js), nikdy v pohledech slow/fast, jinak by prozradil sabotéry.
+  const REC_FRAMES = 600, REC_EVENTS = 700, REC_LINES = 40, REC_ALL_LINES = 400, REC_WINDOW = 20;
+  // Tvrzení z porady „byl jsem v…“: slova bez diakritiky, kořen kvůli pádům (Dílna → dílně, Sklad → skladu)
+  const words = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const stem = (w) => (w.length > 5 ? w.slice(0, -2) : w.length > 3 ? w.slice(0, -1) : w);
+  const fits = (w, s) => w.startsWith(s) && w.length - s.length <= (s.length >= 4 ? 4 : 2);
+  const nameWords = (name) => words(name).filter((w) => w.length >= 3);
+  // Místnost, ve které podle věty mluvčí byl: věta v první osobě („jsem“) a v ní právě jedna místnost. Jinak ''.
+  // Nejdřív se hledají celé názvy (i chodby, aby „chodba k dílně“ nebyla Dílna), pak stačí jedno slovo názvu místnosti.
+  function claimedRoom(text) {
+    const ws = words(text);
+    if (!ws.includes('jsem')) return '';
+    const said = (part) => ws.some((w) => fits(w, stem(part)));
+    const areas = new Map();             // název → je to místnost
+    for (const a of d.AREAS) if ((a.level === 0 || a.level === 1) && a.name) areas.set(a.name, areas.get(a.name) || a.type === 'room' || a.id === 'tunnel');
+    let hit = [...areas.keys()].filter((n) => nameWords(n).length && nameWords(n).every(said));
+    // Kratší název schovaný v delším (Dílna v „Chodba k dílně“) se nepočítá
+    const inside = (n, m) => nameWords(n).every((w) => nameWords(m).some((x) => fits(x, stem(w))));
+    hit = hit.filter((n) => !hit.some((m) => nameWords(m).length > nameWords(n).length && inside(n, m)));
+    if (!hit.length) hit = [...areas.keys()].filter((n) => areas.get(n) && nameWords(n).some(said));
+    return hit.length === 1 && areas.get(hit[0]) ? hit[0] : '';
+  }
+
   // Ověří krok hráče. Platí v kole i v přípravně. Při odmítnutí zvýší p.tp,
   // takže si klient vezme polohu od hostitele a staré zprávy přestanou platit.
   function applyMove(p, m) {
@@ -91,6 +115,9 @@
       });
       this.byId = new Map(this.ps.map((p) => [p.id, p]));
       if (this.mode === 2) for (let i = 0; i < this.itemCap(); i++) this.spawnItem();
+      // Záznam pro přehrání (viz REC_FRAMES). hist = kde kdo byl v posledních sekundách, jen pro kontrolu tvrzení, neposílá se.
+      this.rec = { dt: 1, next: 0, hnext: 0, fr: [], ev: [], hist: [], lines: 0, said: 0 };
+      this.record();
       this.hook('start', {});
     }
 
@@ -215,7 +242,58 @@
       this.sab = null;
       this.meeting = null;
       this.result = { winner, why, soloId: soloId || null, roles: Object.fromEntries(this.ps.map((p) => [p.id, p.role])) };
+      this.recEvent('e', cfg.cleanText(why, 120));
       this.hook('end', { winner, soloId: soloId || null });
+    }
+
+    // ---------- záznam kola (přehrání po konci) ----------
+    // Snímek: za každého robota [patro, x·2, z·2, stav] (stav 0 svítí, 1 zhaslý, 2 v průlezu). Snímek i má čas i·dt.
+    record() {
+      const r = this.rec;
+      if (this.time >= r.hnext) { r.hnext += 1; this.recHist(); }
+      if (this.time < r.next) return;
+      r.fr.push(this.ps.flatMap((p) => [p.level, Math.round(p.x * 2), Math.round(p.z * 2), !p.alive ? 1 : inVent(p) ? 2 : 0]));
+      r.next += r.dt;
+      if (r.fr.length > REC_FRAMES) { r.fr = r.fr.filter((f, i) => i % 2 === 0); r.dt *= 2; r.next = r.fr.length * r.dt; }
+    }
+    recHist() {
+      this.rec.hist.push([this.time, this.ps.map((p) => this.room(p))]);
+      if (this.rec.hist.length > REC_WINDOW + 10) this.rec.hist.shift();
+    }
+    // Událost [čas kola, druh, ...]: z zhasnutí, m porada, c věta z porady, v výsledek hlasování, s sabotáž, f oprava, l odchod, e konec
+    recEvent(kind, ...args) {
+      if (this.rec.ev.length < REC_EVENTS || kind === 'e') this.rec.ev.push([Math.round(this.time * 10) / 10, kind, ...args]);
+    }
+    ix(p) { return this.ps.indexOf(p); }
+    // Kde robot doopravdy byl za posledních REC_WINDOW s kola: nejčastější místnost a všechny navštívené
+    whereWas(p) {
+      const i = this.ix(p), seen = new Map();
+      for (const [t, rooms] of this.rec.hist) if (this.time - t <= REC_WINDOW) seen.set(rooms[i], (seen.get(rooms[i]) || 0) + 1);
+      let top = '', most = 0;
+      for (const [room, n] of seen) if (n > most) { top = room; most = n; }
+      return { top, seen };
+    }
+    // Věta z porady do záznamu. Když v ní robot tvrdí, že byl v místnosti, kde nebyl, dostane značku „Nesedí“
+    // (třetí údaj = kde doopravdy byl). truth = kde byl bot ve chvíli útoku, o které mluví (jeho obhajoba).
+    // Při pochybnostech se nic neoznačí: člověk musí místnost za posledních REC_WINDOW s vůbec nenavštívit.
+    recLine(p, text, truth) {
+      const r = this.rec;
+      if (r.lines >= REC_LINES || r.said >= REC_ALL_LINES) return;
+      r.lines++; r.said++;
+      const claim = claimedRoom(text);
+      let wrong = '';
+      if (claim && typeof truth === 'string') wrong = truth && !text.includes(truth) ? truth : '';
+      else if (claim) { const w = this.whereWas(p); if (w.top && w.top !== claim && !w.seen.has(claim)) wrong = w.top; }
+      this.recEvent('c', this.ix(p), cfg.cleanText(text, 100), wrong);
+    }
+    // Celý záznam kola. Jen po konci kola, jinak null (prozradil by role i polohy).
+    replay() {
+      if (this.state !== 'end') return null;
+      const r = this.rec;
+      return {
+        v: 1, map: d.mapKey, mode: this.mode, len: Math.round(this.time * 10) / 10, dt: r.dt,
+        ps: this.ps.map((p) => [p.id, p.look.name, p.look.color, p.role]), fr: r.fr, ev: r.ev,
+      };
     }
     checkWin() {
       if (this.state !== 'play') return true;
@@ -329,6 +407,7 @@
       // t = čas zhasnutí a where = kde kdo právě byl, jen pro boty na poradě (fast() z těla posílá jen polohu a oběť)
       const where = Object.fromEntries(this.alive().map((q) => [q.id, this.room(q)]));
       this.bodies.push({ id: 'b' + this.nextId++, victim: v.id, level: v.level, x: v.x, z: v.z, yaw: v.yaw, room: this.room(v), t: this.time, where });
+      this.recEvent('z', k ? this.ix(k) : -1, this.ix(v), v.level, Math.round(v.x * 2), Math.round(v.z * 2));
       this.sound('zap', v, 8);
       // Animace zhasnutí u oběti: vzhled toho, kdo ji zhasl (zhaslý to stejně viděl na vlastní oči)
       this.events.push({ to: [v.id], ev: { k: 'zapped', by: k ? k.look : null } });
@@ -437,6 +516,7 @@
     sabotage(type) {
       if (this.state !== 'play' || this.sab || this.time < this.sabReady || !Object.hasOwn(SABOTAGE, type)) return false;
       this.sab = { type, left: this.cfg.floodTime, drone: 0, fixers: [] };
+      this.recEvent('s', type);
       this.sound('alarm');
       const f = d.FIXES[type], far = (p) => dist(p, f) + (p.level !== f.level ? 25 : 0);
       const delay = type === 'flood' ? 9 : 16;    // ať mají čas i lidé
@@ -447,6 +527,7 @@
     fixed(type) {
       if (!this.sab || this.sab.type !== type) return;
       this.sab = null;
+      this.recEvent('f', type);
       this.sabReady = this.time + this.cfg.sabCd;
       for (const p of this.ps) p.fixing = false;
       this.sound('good');
@@ -491,6 +572,7 @@
       if (!p || p.bot) return;
       Object.assign(p, { bot: true, work: null, path: null, then: null, wait: 1 });
       if (this.state === 'end') return;
+      this.recEvent('l', this.ix(p));
       if (this.lift && this.lift.id === id) { this.place(p, { level: this.lift.from, x: d.LIFT.x, z: d.LIFT.z }); this.lift = null; }
       if (inVent(p)) this.ventOut(p);
       this.say(null, p.look.name + ' odešel ze hry, robota převzal autopilot.');
@@ -642,6 +724,9 @@
     // ---------- porada ----------
     startMeeting(by, body) {
       if (this.state !== 'play' || this.mode) return;   // módy Na schovávanou a Jiskrová bitva nemají porady
+      this.recHist();                                   // kde kdo stál ve chvíli porady (než se přesunou ke stolu)
+      this.rec.lines = 0;
+      this.recEvent('m', this.ix(by), body ? this.ix(this.byId.get(body.victim)) : -1);
       this.state = 'meeting';
       const pick = (a) => this.pick(a), said = [];
       const suspect = (id, n, except) => {
@@ -700,10 +785,12 @@
       });
       this.sound('bell');
     }
-    line(p, text, ghost) {
+    // truth = kde bot doopravdy byl, když se brání (jen pro záznam kola)
+    line(p, text, ghost, truth) {
       const log = this.meeting.log;
       log.push([p.id, p.look.name, text, ghost ? 1 : 0]);
       if (log.length > 24) log.shift();
+      if (!ghost) this.recLine(p, text, truth);         // chat zhaslých patří jen jim, do záznamu nejde
     }
     // Text už je vyčištěný v room.js. Zhaslí si píšou jen mezi sebou.
     chat(id, text) {
@@ -725,16 +812,17 @@
     }
     // Obviněný bot se brání: řekne, kde byl ve chvíli útoku. Posádka mluví pravdu. Sabotér, který byl
     // v místnosti útoku, to napůl přizná a napůl zalže. Kdo ho tam viděl, lež prozradí a ostatní mu uvěří.
+    // Věta s místem má navíc .real = kde bot doopravdy byl (jen pro záznam kola, hráči ho na poradě nedostanou).
     defend(o, body, by, suspect) {
       if (!o || !o.bot || !o.alive) return [];
       if (!body) return [[o, 'Já ne! Plnil jsem úkoly.']];
       const real = body.where && Object.hasOwn(body.where, o.id) ? body.where[o.id] : null;
       if (!real) return [];
-      if (real !== body.room) return [[o, 'Já ne! Byl jsem tady: ' + real + '.']];
+      if (real !== body.room) return [Object.assign([o, 'Já ne! Byl jsem tady: ' + real + '.'], { real })];
       if (o.team !== 'sab' || this.rng() < 0.5) return [[o, 'Byl jsem tam, ale nic jsem neudělal.']];
       const rooms = [...new Set(d.STATIONS.map((s) => d.byId[s.area].name))].filter((n) => n !== body.room);
       if (!rooms.length) return [[o, 'Byl jsem tam, ale nic jsem neudělal.']];
-      const out = [[o, 'Já ne! Byl jsem tady: ' + this.pick(rooms) + '.']];
+      const out = [Object.assign([o, 'Já ne! Byl jsem tady: ' + this.pick(rooms) + '.'], { real })];
       const saw = (w) => !!w && w.bot && w.alive && w !== o && w.team !== 'sab' && Object.hasOwn(w.seen, o.id)
         && w.seen[o.id].room === body.room && Math.abs(w.seen[o.id].t - body.t) < 6;
       const w = saw(by) ? by : this.alive().find(saw);
@@ -777,8 +865,8 @@
       m.next -= dt;
       if (m.next <= 0 && m.said.length) {
         m.next = 1.5;
-        const [p, text] = m.said.shift();
-        this.line(p, text);
+        const said = m.said.shift();
+        this.line(said[0], said[1], false, said.real);
       }
       for (const b of m.bots) {
         const p = this.byId.get(b.id);
@@ -792,6 +880,7 @@
       m.out = order.length && !tie ? order[0][0] : null;
       m.done = true;
       m.left = 5;
+      this.recEvent('v', m.out ? this.ix(this.byId.get(m.out)) : tie ? -2 : -1);    // -2 remíza, -1 nikdo
       if (m.out) {
         this.byId.get(m.out).alive = false;
         for (const p of this.ps) { delete p.sus[m.out]; if (p.witness === m.out) p.witness = null; }
@@ -803,6 +892,7 @@
       if (this.state === 'meeting') { this.stepMeeting(dt); return; }
       if (this.state !== 'play') return;
       this.time += dt;
+      this.record();
       const flood = this.sab && this.sab.type === 'flood';
       for (const p of this.ps) {
         p.killCd = Math.max(0, p.killCd - dt);
@@ -957,6 +1047,6 @@
     heightOf(o, eid) { return this.lift && this.lift.id === eid ? this.liftY() : d.heightAt(o.level, o.x, o.z); }
   }
 
-  root.H9 = Object.assign(H9, { Sim, applyMove, refill, SABOTAGE, fixRoom, sabotageText });
-  if (typeof module !== 'undefined' && module.exports) module.exports = { Sim, applyMove, refill, SABOTAGE, sabotageText };
+  root.H9 = Object.assign(H9, { Sim, applyMove, refill, SABOTAGE, fixRoom, sabotageText, claimedRoom });
+  if (typeof module !== 'undefined' && module.exports) module.exports = { Sim, applyMove, refill, SABOTAGE, sabotageText, claimedRoom };
 })(typeof window !== 'undefined' ? window : globalThis);

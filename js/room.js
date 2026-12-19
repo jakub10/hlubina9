@@ -7,6 +7,33 @@
   const H9 = root.H9, d = H9.data, cfg = H9.cfg;
   const FAST = 1 / 12, SLOW = 0.25, STEP = 0.05, COUNTDOWN = 5;
   const r2 = (v) => Math.round(v * 100) / 100;
+  const PART = 12000;          // největší část přehrání kola v bajtech (zprávy musí zůstat pod 16 kB)
+
+  // Délka textu v bajtech (UTF-8), bez DOM a Bufferu
+  function bytes(s) {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c < 0x80) n += 1; else if (c < 0x800) n += 2; else if (c >= 0xd800 && c < 0xdc00) { n += 4; i++; } else n += 3;
+    }
+    return n;
+  }
+  // Rozdělí záznam kola (Sim.replay) na zprávy 'rp': první nese hlavičku (h), pak události (ev) a snímky poloh (fr).
+  // r = číslo kola, aby se u hráče nesmíchaly části ze dvou kol.
+  function replayParts(rp, r) {
+    const head = { v: rp.v, map: rp.map, mode: rp.mode, len: rp.len, dt: rp.dt, ps: rp.ps };
+    const list = [{ h: head, ev: [], fr: [] }];
+    let cur = list[0], size = bytes(JSON.stringify(cur)) + 60;
+    const add = (key, item) => {
+      const s = bytes(JSON.stringify(item)) + 1;
+      if (size + s > PART) { cur = { ev: [], fr: [] }; list.push(cur); size = 80; }
+      cur[key].push(item);
+      size += s;
+    };
+    for (const e of rp.ev) add('ev', e);
+    for (const f of rp.fr) add('fr', f);
+    return list.map((p, i) => ({ t: 'rp', r, i, n: list.length, ...p }));
+  }
 
   class Room {
     constructor(send, settings, rng) {
@@ -27,6 +54,8 @@
       // Vlastní mapa (uklizená d.cleanMap), nebo null = výchozí stanice. Nastavuje jen hostitel.
       this.map = null;
       this.mapKey = '';
+      this.round = 0;          // číslo kola (pro části přehrání)
+      this.rp = null;          // rozesílání přehrání kola: { parts, i, to }
     }
     setMap(def) {
       if (this.sim) return false;
@@ -153,6 +182,8 @@
       const forced = this.forcedRole && this.members.size === 1 ? { id: this.hostId, role: this.forcedRole } : null;
       this.count = 0;
       this.roster = cfg.shuffle(members, this.rng);
+      this.round++;
+      this.rp = null;
       let mod = null;
       if (this.mod) {
         let runtime = null;
@@ -169,6 +200,7 @@
       if (run && run.stop) try { run.stop(); } catch (e) { /* nic */ }
       this.sim = null;
       this.roster = [];
+      this.rp = null;
       let i = 0;
       for (const m of this.members.values()) {
         Object.assign(m, d.LOBBY_SPAWNS[i++ % d.LOBBY_SPAWNS.length], { ready: m.id === this.hostId, budget: 3, emoteT: 0 });
@@ -193,11 +225,23 @@
         for (const { to, ev } of events) for (const id of to || this.members.keys()) {
           if (this.members.has(id)) this.send(id, { t: 'e', ev });
         }
+        if (this.sim.state === 'end') this.sendReplay();
       }
       this.t.slow -= dt;
       if (this.t.slow <= 0) { this.t.slow = SLOW; this.sendSlow(); }
       this.t.fast -= dt;
       if (this.t.fast <= 0) { this.t.fast = FAST; for (const id of this.members.keys()) this.send(id, this.fastView(id)); }
+    }
+    // Přehrání kola: AŽ PO KONCI (během kola a porady by prozradilo sabotéry), jen lidem, kteří kolo hráli
+    // a jsou pořád připojení. Jedna část za tik, ať se síť (i záložní cesta přes Supabase) nezahltí.
+    sendReplay() {
+      if (!this.rp) {
+        const rp = this.sim.replay();
+        this.rp = { parts: rp ? replayParts(rp, this.round) : [], i: 0, to: this.roster.filter((m) => !m.bot).map((m) => m.id) };
+      }
+      if (this.rp.i >= this.rp.parts.length) return;
+      const part = this.rp.parts[this.rp.i++];
+      for (const id of this.rp.to) if (this.members.has(id)) this.send(id, part);
     }
     sendSlow() {
       for (const m of this.members.values()) {

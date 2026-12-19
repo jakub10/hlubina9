@@ -2,7 +2,7 @@
 'use strict';
 const d = require('../js/data.js');
 const cfg = require('../js/config.js');
-const { Sim, SABOTAGE, sabotageText } = require('../js/sim.js');
+const { Sim, SABOTAGE, sabotageText, claimedRoom } = require('../js/sim.js');
 const { Room } = require('../js/room.js');
 d.buildNav();
 
@@ -557,6 +557,175 @@ test('zprávy se vejdou do 16 kB i v plné místnosti', () => {
   room.tick(0.5);
   const max = Math.max(...Object.values(out).flat().map((m) => Buffer.byteLength(JSON.stringify(m))));
   ok(max < 16000, 'největší zpráva má ' + max + ' B');
+});
+
+console.log('Přehrání kola');
+const rpOf = (msgs) => (msgs || []).filter((m) => m.t === 'rp');
+// Rozešle všechny části přehrání (jedna za tik)
+const flush = (room) => { for (let i = 0; i < 60; i++) room.tick(0.05); };
+test('přehrání kola: nic neodejde během kola ani porady a pohledy ho neprozradí', () => {
+  const { room, out } = makeRoom(3, { fillTo: 6, killCd: 90 });
+  for (const id of ['p1', 'p2']) room.message(id, { t: 'ready', on: true });
+  ok(room.startNow());
+  const s = room.sim;
+  for (let i = 0; i < 240; i++) room.tick(0.05);
+  ok(s.state !== 'end', 'kolo skončilo moc brzy');
+  if (s.state === 'play') s.startMeeting(s.ps[0], null);
+  room.message('p1', { t: 'chat', text: 'Byl jsem v dílně.' });
+  for (let i = 0; i < 40; i++) room.tick(0.05);
+  eq(s.state, 'meeting');
+  ok(s.rec.fr.length >= 10 && s.rec.ev.some((e) => e[1] === 'm'), 'kolo se nenahrává');
+  eq(s.replay(), null, 'záznam jde vzít před koncem kola');
+  const all = Object.values(out).flat();
+  ok(!all.some((m) => m.t === 'rp'), 'přehrání odešlo před koncem kola');
+  ok(!/"(fr|hist|rec)"|"said":/.test(JSON.stringify(all)), 'zprávy nesou záznam');
+  for (const id of ['p0', 'p1', 'p2']) ok(!/"(fr|hist|rec|dt)"/.test(JSON.stringify([s.slow(id), s.fast(id), room.slowView(id)])), 'pohled nese záznam');
+});
+test('přehrání kola: po konci ho dostane celé každý člověk z kola, i když někdo odešel', () => {
+  const { room, out } = makeRoom(3, { fillTo: 6, killCd: 90 });
+  for (const id of ['p1', 'p2']) room.message(id, { t: 'ready', on: true });
+  room.startNow();
+  const s = room.sim;
+  for (let i = 0; i < 400; i++) room.tick(0.05);
+  room.leave('p2');                                   // robota převezme autopilot, nahrává se dál
+  for (let i = 0; i < 300; i++) room.tick(0.05);
+  ok(s.byId.get('p2').bot);
+  s.end('crew', 'Konec zkoušky.');
+  flush(room);
+  for (const id of ['p0', 'p1']) {
+    const parts = rpOf(out[id]);
+    ok(parts.length >= 1, 'přehrání nepřišlo: ' + id);
+    eq(parts.map((p) => p.i), parts.map((_, i) => i), 'pořadí částí');
+    ok(parts.every((p) => p.n === parts.length && p.r === room.round), 'počet částí nebo číslo kola');
+    const max = Math.max(...parts.map((p) => Buffer.byteLength(JSON.stringify(p))));
+    ok(max < 16000, 'část má ' + max + ' B');
+    const rp = cfg.cleanReplay(parts);
+    ok(rp, 'poctivé přehrání neprošlo kontrolou');
+    eq(rp.ps.map((p) => p.id), s.ps.map((p) => p.id));
+    ok(rp.fr.length >= 30 && rp.len >= 30, 'chybí snímky');
+    ok(rp.ev.some((e) => e[1] === 'l' && rp.ps[e[2]].id === 'p2'), 'chybí odchod hráče');
+    ok(rp.ev.some((e) => e[1] === 'e' && e[2] === 'Konec zkoušky.'), 'chybí konec');
+  }
+  eq(rpOf(out.p2).length, 0, 'přehrání dostal i ten, kdo odešel');
+  const before = out.p0.length;
+  flush(room);
+  eq(rpOf(out.p0.slice(before)).length, 0, 'přehrání se posílá znovu');
+  room.toLobby(); room.tick(0.3);
+  eq(rpOf(out.p0.slice(before)).length, 0);
+});
+test('přehrání kola: 10 hráčů a dlouhé kolo s mnoha poradami se vejde do 40 částí', () => {
+  const { room, out } = makeRoom(10);
+  for (let i = 1; i < 10; i++) { room.message('p' + i, { t: 'look', look: { name: 'Ž'.repeat(12), color: i } }); room.message('p' + i, { t: 'ready', on: true }); }
+  room.startNow();
+  const s = room.sim, rng = seeded(11), fish = '\u{1F41F}'.repeat(100);
+  for (let sec = 0; sec < 1800; sec++) {
+    for (const p of s.ps) Object.assign(p, { level: (sec + p.id.length) % 2, x: (rng() - 0.5) * 59, z: (rng() - 0.5) * 37 });
+    for (let i = 0; i < 20; i++) s.step(0.05);
+    if (sec % 100 === 50) {
+      s.startMeeting(s.ps[sec % 10], null);
+      for (let i = 0; i < 45; i++) s.chat(s.ps[i % 10].id, fish);
+      while (s.state === 'meeting') s.step(0.05);
+    }
+  }
+  s.end('crew', 'Ž'.repeat(200));
+  flush(room);
+  const parts = rpOf(out.p3);
+  ok(parts.length > 1 && parts.length <= 40, 'částí je ' + parts.length);
+  const max = Math.max(...parts.map((p) => Buffer.byteLength(JSON.stringify(p))));
+  ok(max < 16000, 'část má ' + max + ' B');
+  const rp = cfg.cleanReplay(parts);
+  ok(rp && rp.fr.length <= 600 && rp.dt === 4, 'snímky se nezředily');
+  ok(rp.len >= 1800 && rp.fr.length * rp.dt >= 1790, 'přehrání nepokrývá celé kolo');
+  eq(rp.ev.filter((e) => e[1] === 'm').length, 18, 'porady');
+  ok(rp.ev.filter((e) => e[1] === 'c').length <= 400, 'moc vět');
+});
+test('přehrání kola: cleanReplay odmítne nesmysly a texty zkrátí', () => {
+  const { room, out } = makeRoom(1, { fillTo: 5, killCd: 90 });
+  room.startNow();
+  for (let i = 0; i < 400; i++) room.tick(0.05);
+  room.sim.end('crew', 'x');
+  flush(room);
+  const good = rpOf(out.p0), copy = () => JSON.parse(JSON.stringify(good)), last = (c) => c.find((p) => p.fr.length);
+  ok(cfg.cleanReplay(good), 'poctivé přehrání neprošlo');
+  for (const junk of [null, 'x', 5, {}, [], [null], [{}], Array.from({ length: 41 }, (_, i) => ({ t: 'rp', i, n: 41, ev: [], fr: [] }))]) eq(cfg.cleanReplay(junk), null);
+  const bad = {
+    'chybí část': (c) => c.forEach((p) => { p.n = c.length + 1; }),
+    'díra v částech': (c) => { c[0].i = 1; },
+    'NaN v poloze': (c) => { last(c).fr[0][1] = NaN; },
+    'Infinity v poloze': (c) => { last(c).fr[0][2] = Infinity; },
+    'poloha mimo stanici': (c) => { last(c).fr[0][1] = 5000; },
+    'text místo čísla': (c) => { last(c).fr[0][0] = '1'; },
+    'krátký snímek': (c) => { last(c).fr[0].pop(); },
+    'moc snímků': (c) => { last(c).fr = Array(601).fill(last(c).fr[0]); },
+    'délka Infinity': (c) => { c[0].h.len = Infinity; },
+    'role __proto__': (c) => { c[0].h.ps[0][3] = '__proto__'; },
+    'cizí barva': (c) => { c[0].h.ps[0][2] = 99; },
+    'moc hráčů': (c) => { c[0].h.ps = Array(11).fill(c[0].h.ps[0]); },
+    'neznámá událost': (c) => { c[0].ev.push([1, '__proto__']); },
+    'hráč mimo seznam': (c) => { c[0].ev.push([1, 'z', 0, 99, 1, 0, 0]); },
+    'čas mimo kolo': (c) => { c[0].ev.push([1e9, 'f', 'lights']); },
+    'neznámá sabotáž': (c) => { c[0].ev.push([1, 's', 'constructor']); },
+    'moc událostí': (c) => { c[0].ev = Array(801).fill([1, 'f', 'lights']); },
+    'hlavička přes __proto__': (c) => { const h = c[0].h; delete c[0].h; c[0] = JSON.parse(JSON.stringify(c[0]).replace('{', '{"__proto__":' + JSON.stringify({ h }) + ',')); },
+  };
+  for (const [name, spoil] of Object.entries(bad)) { const c = copy(); spoil(c); eq(cfg.cleanReplay(c), null, name); }
+  const c = copy();
+  c[0].h.ps[0][1] = 'Ž'.repeat(1000);
+  c[0].ev.push([1, 'c', 0, 'x'.repeat(1e5), 'y'.repeat(500)], [2, 'e', { a: 1 }]);
+  const rp = cfg.cleanReplay(c);
+  ok(rp, 'dlouhé texty se mají zkrátit, ne odmítnout');
+  eq(rp.ps[0].name.length, 12);
+  const line = rp.ev.find((e) => e[1] === 'c' && e[2] === 0 && e[3].startsWith('x'));
+  eq([line[3].length, line[4].length], [100, 30]);
+  eq(rp.ev[rp.ev.length - 1], [2, 'e', '']);
+});
+test('přehrání kola: lživé „byl jsem v…“ dostane značku Nesedí, pravdivé ne', () => {
+  const s = makeSim(['sab', 'crew', 'crew', 'crew', 'crew']);
+  const rooms = d.STATIONS.filter((st) => d.byId[d.areaAt(st.level, st.x, st.z)].type === 'room');
+  const a = rooms[0], b = rooms.find((st) => s.room(st) !== s.room(a));
+  const ra = s.room(a), rb = s.room(b);
+  put(s.ps[0], a); put(s.ps[1], b); put(s.ps[2], b); put(s.ps[3], a);
+  run(s, 25);
+  s.startMeeting(s.ps[1], null);
+  s.chat('p0', 'Byl jsem tady: ' + rb + '.');                    // lže
+  s.chat('p1', 'Já jsem byl tady: ' + rb + ', fakt.');           // pravda
+  s.chat('p2', 'Nic jsem neviděl.');                             // žádná místnost
+  s.chat('p3', 'Byl jsem tady: ' + ra + ' a pak tady: ' + rb);   // dvě místnosti, nejisté
+  s.line(s.ps[4], 'Já ne! Byl jsem tady: ' + rb + '.', false, ra);    // bot se brání lží
+  s.line(s.ps[4], 'Já ne! Byl jsem tady: Chodba k dílně.', false, 'Chodba k dílně');   // bot říká pravdu (chodba)
+  const lines = s.rec.ev.filter((e) => e[1] === 'c');
+  eq(lines.map((e) => e[4]), [ra, '', '', '', ra, '']);
+  ok(s.slow('p2').meeting.log.every((l) => l.length === 4), 'kde kdo byl, se dostalo do porady');
+  // Kdo v místnosti byl aspoň chvíli, toho to neoznačí
+  const t = makeSim(['sab', 'crew', 'crew', 'crew']);
+  put(t.ps[0], b); run(t, 3); put(t.ps[0], a); run(t, 15);
+  t.startMeeting(t.ps[1], null);
+  t.chat('p0', 'Byl jsem tady: ' + rb);
+  eq(t.rec.ev.filter((e) => e[1] === 'c').map((e) => e[4]), ['']);
+  // Zhaslí si píšou jen mezi sebou: jejich chat do záznamu nejde
+  t.ps[2].alive = false; t.chat('p2', 'Já jsem byl tady: ' + ra);
+  eq(t.rec.ev.filter((e) => e[1] === 'c').length, 1);
+  // Pády a diakritika
+  eq(['Byl jsem v dílně', 'jsem byl na mustku', 'byl jsem v kajutách', 'jsem byl v chodbě k sonaru', 'byl v dílně', 'jsem v dílně a v kajutách'].map(claimedRoom),
+    ['Dílna', 'Můstek', 'Kajuty', '', '', '']);
+});
+test('přehrání kola: funguje v módech bez porad a na vlastní mapě', () => {
+  for (const mode of [1, 2]) {
+    const s = modeMatch(mode * 7 + 1, mode);
+    const rp = s.replay();
+    ok(rp && rp.mode === mode && rp.fr.length > 5, 'mód ' + mode);
+    ok(!rp.ev.some((e) => e[1] === 'm' || e[1] === 'c'), 'porada v módu ' + mode);
+    ok(mode !== 2 || rp.ev.some((e) => e[1] === 'z' && e[2] >= 0), 'v bitvě chybí zhasnutí');
+  }
+  const { room, out } = makeRoom(1, { fillTo: 6 });
+  room.setMap(d.sampleMap());
+  room.startNow();
+  for (let i = 0; i < 600; i++) room.tick(0.05);
+  if (room.sim.state !== 'end') room.sim.end('crew', 'x');
+  flush(room);
+  const rp = cfg.cleanReplay(rpOf(out.p0));
+  ok(rp && rp.map === room.mapKey && rp.map !== '', 'přehrání nezná vlastní mapu');
+  room.toLobby(); d.load(null);
 });
 
 console.log('Vlastní mapy');
