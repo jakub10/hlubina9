@@ -27,8 +27,8 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
 | `js/data.js` | mapa, kolize, viditelnost, hledání cest, důležitá místa | ✓ | ✓ |
 | `js/config.js` | role, nastavení, předvolby, vzhled, čištění dat, rozdání rolí | ✓ | ✓ |
 | `js/catalog.js` | **obsah na úpravy:** obchod, odměny za fotky, pravidla odměn, mořská zvířata | ✓ | ✓ |
-| `js/sim.js` | pravidla kola, boti, schopnosti, porady, pohledy hráčů | ✓ | ✓ |
-| `js/room.js` | hráči, přípravna, odpočet, rozesílání zpráv | ✓ | ✓ |
+| `js/sim.js` | pravidla kola, boti, schopnosti, porady, pohledy hráčů, záznam kola pro přehrání (`rec`, `replay()`) | ✓ | ✓ |
+| `js/room.js` | hráči, přípravna, odpočet, rozesílání zpráv, posílání přehrání kola (`sendReplay`) | ✓ | ✓ |
 | `js/mods.js` | okénko „+ Kód“: kód hráče běží v uzavřeném Web Workeru (bez sítě, úložiště a stránky), vrací jen popis módu a příkazy | ✓ | – |
 | `js/cloud-config.js` | adresa Supabase a **veřejný** klíč | ✓ | ✓ |
 | `js/cloud.js` | Supabase: účty (jen přes Kamosféru), statistiky, žebříček, spojovací kanál. `syncKamosfera` čte `hra_profil` z Kamosféry tokenem `provider_token` (jen v paměti) | ✓ | – |
@@ -45,7 +45,7 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
 | `js/robots.js` | 3D roboti a zvuky | ✓ | – |
 | `js/cutscene.js` | 3D scéna po zhasnutí (dva roboti v kulise chodby) | ✓ | – |
 | `js/minigames.js` | minihry | ✓ | – |
-| `js/game.js` | ovládání, obrazovky, vykreslování | ✓ | – |
+| `js/game.js` | ovládání, obrazovky, vykreslování, okno přehrání kola | ✓ | – |
 | `tests/run.js` | testy pravidel, bezpečnosti, webu, databáze a celých zápasů | – | ✓ |
 | `supabase/migrations/*.sql` | tabulky, práva (RLS) a funkce, spouštějí se po pořadí | – | – |
 | `supabase/catalog.sql` | ceny a pravidla z `catalog.js` (vytváří nástroj, ručně neupravovat) | – | – |
@@ -81,7 +81,8 @@ Sólo hra používá stejnou cestu, jen bez `net.js`. Nedělej pro ni zvláštn�
 - **Od hráče:** `hello` (jen při připojení), `pos`, `look`, `ready`, `emote`, `chat`,
   `act`, `work`, `vote`, `accuse`.
 - **Od hostitele:** `s` = stav (při změně, nejvýš 4× za sekundu), `f` = pohyb (12× za sekundu),
-  `e` = událost, `no` = odmítnutí, `map` = vlastní mapa (jednou každému, ještě v přípravně; stav `s` nese jen `map: [otisk, název]`).
+  `e` = událost, `no` = odmítnutí, `map` = vlastní mapa (jednou každému, ještě v přípravně; stav `s` nese jen `map: [otisk, název]`),
+  `rp` = část přehrání kola (`{ r: číslo kola, i, n, h?, ev, fr }`, jedna za tik, každá pod 12 kB, **jen po konci kola**).
 - Při **nekompatibilní** změně zpráv zvyš `PROTOCOL` v `config.js`.
 - **Navázání spojení:** hráč pošle do kanálu `room-KÓD` zprávu `hi`, hostitel odpoví veřejným
   klíčem (`key`) a pak si vymění zašifrovanou nabídku a odpověď (`offer`, `answer`, ECDH + AES-GCM).
@@ -257,6 +258,15 @@ node tests/run.js
 - **Načítání:** modul na konci `index.html` po 20 s nebo při chybě přepne tlačítko `solo` na „zkusit znovu“ (`location.reload`).
   Když 3D doběhne později, `onclick` smaže a spustí hru. Po úpravě modulu spusť `node tools/vercel-config.js` (otisk skriptu v CSP).
 - **Barvy jmen:** jméno robota na tmavém pozadí barvi přes `textHex()` v `game.js` (tmavé barvy jako Půlnoční zesvětlí).
+- **Přehrání kola:** nahrává jen hostitel v `sim.js` (`this.rec`): polohy každou sekundu (`fr`, po 600 snímcích se zředí na půl
+  a zdvojí `dt`), události `ev` (`[čas, druh, …]`, druhy z, m, c, v, s, f, l, e) a věty z porad. `replay()` vrátí záznam **jen ve stavu `end`**
+  a `room.js` (`sendReplay`) ho rozešle po částech `rp` jen lidem z kola, kteří jsou pořád připojení.
+  **Nikdy ho neposílej dřív ani ho nedávej do `slow`/`fast`:** prozradil by sabotéry a polohy. Hlídají to testy „přehrání kola“.
+  Klient každou část kontroluje přes `cfg.cleanReplay` (`config.js`), jinak záznam zahodí.
+  Značka „Nesedí“: `claimedRoom(text)` najde v první osobě právě jednu místnost, `recLine` ji porovná s tím, kde robot byl
+  nejvíc za posledních 20 s (`whereWas`; kdo tam byl aspoň chvíli, toho neoznačí). Bot, který se brání, nese skutečné místo ve `.real` u věty. Když si není jistá, nic neoznačí.
+  Okno je v `game.js` (`openReplay`, `stepReplay`, `rpPaint`). Podklad mapy kreslí `paintStation`, stejná funkce jako mapa v kole (M):
+  po změně zkontroluj obě. Při otevření `H9.music.set('off')`, při zavření se vrátí `H9.music.mood`, `onState` hudbu během přehrání nemění.
 - **Scéna po zhasnutí:** `cutscene.js` má vlastní scénu a kameru, `frame()` ji kreslí místo stanice (`showZapped`, `stepZapped` v `game.js`).
   Vidí ji jen zhaslý a smí ukázat jen to, co přišlo v události `zapped` (vzhled toho, kdo zhasl). Kulisu staví `world.stage()`.
   Musí mít **stejný počet a druh světel jako hra**, jinak se při zhasnutí skládají nové programy grafiky a hra se zasekne.

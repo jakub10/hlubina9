@@ -107,6 +107,25 @@ Kliknutím jde přeskočit.
 - **Běh** spotřebovává energii. Hlídá ji klient, hostitel hlídá nejvyšší rychlost.
 - **Když hráč odejde z kola,** převezme jeho robota autopilot.
 
+## 5b. Přehrání kola
+
+- Po konci kola má okno konce tlačítko **Přehrát kolo**. Otevře mapu stanice (stejně vypadá jako mapa v kole,
+  obě patra) a roboti se po ní pohybují jako barevné tečky se jménem. Sabotéři mají červený kroužek,
+  zhaslí jsou průhlední, robot v průlezu má čárkovaný okraj, místo zhasnutí ukazuje červený křížek.
+- Hraje 4× rychleji než skutečné kolo. Ovládá se jedním tlačítkem Přehrát/Pauza (na mobilu jedno klepnutí),
+  posuvníkem času nebo klepnutím na událost v seznamu. Na posuvníku jsou značky událostí.
+- Události: kdo koho zhasl a kde, začátek a oprava sabotáže, porada (kdo ji svolal, tělo nebo zvon),
+  výsledek hlasování (vyhlasován, remíza, nikdo), odchod hráče a konec kola.
+- **Porada:** přehrávání se na ní asi na 3 s zastaví a ukáže, co kdo řekl, a výsledek hlasování.
+- **Nesedí:** když někdo na poradě napíše větu v první osobě („byl jsem…“) a v ní právě jednu místnost,
+  porovná se s místností, kde jeho robot strávil nejvíc času za posledních 20 s kola před poradou.
+  Když nesedí (a v té místnosti nebyl ani chvíli), věta dostane červené „Nesedí: byl v …“. Když si hra není jistá, nic neoznačí. Boti, kteří se brání,
+  se porovnávají s tím, kde opravdu byli.
+- Zvuky jen u událostí z přehrání, hudba při sledování mlčí a po zavření se vrátí. Okno se zavře při návratu do přípravny.
+- **Nahrává jen hostitel** a záznam pošle **až po konci kola** (nikdy během kola ani porady, prozradil by sabotéry),
+  a to jen lidem, kteří kolo hráli a jsou pořád připojení. Kdo odešel, toho převezme autopilot a nahrává se dál.
+- Funguje v sólu s boty, na vlastních mapách i v módech bez porad. Za sledování nejsou odměny.
+
 ## 6. Přípravna
 
 **Vzhled:** 12 barev (každý hráč má jinou), 6 světel, 4 kovy, 5 vzorů, 7 ozdob, 10 nálepek
@@ -226,6 +245,8 @@ Rozsahy a výchozí hodnoty jsou jen v `js/config.js`.
   (čeká na vyřešení ověřovacích e-mailů).
 - [x] Odměny a obchod nanečisto v databázi: limity, nákupy, cizí data i nepřihlášený.
 - [x] Skenování zvířete oknem, zámky v šatníku, Moje stanice (s falešným přihlášením).
+- [x] Přehrání kola v sólu s boty: výchozí i vlastní mapa, bitva, porada se značkou Nesedí, mobil na výšku i na šířku.
+- [ ] Přehrání kola online u hosta (dva přihlášené účty).
 - [ ] Skutečný nákup a odměny po kole s opravdovým účtem.
 - [ ] Fotka vzácné ryby v opravdové hře a mobil na skutečném telefonu.
 - [ ] Celá hra na dvou počítačích v různých sítích.
