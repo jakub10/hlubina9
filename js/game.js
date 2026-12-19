@@ -101,10 +101,11 @@
   const riding = () => !!(F && F.lf && F.lf[2]);
   const nameOf = (id) => { const p = S.roster.find((q) => q.id === id); return p ? p.look.name : '?'; };
   const jammed = () => !!(F && F.sb && F.sb[0] === 'noise');
-  const DIALOGS = ['settings', 'wardrobe', 'sabmenu', 'map', 'maps', 'pause'];
+  const DIALOGS = ['settings', 'wardrobe', 'sabmenu', 'map', 'maps', 'pause', 'replay'];
   const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
   const busy = () => !(playing() || inLobby()) || cut.on || mg.isOpen || DIALOGS.some((id) => !$(id).hidden);
   function closeDialogs() {
+    closeReplay();
     mg.close();
     openFix = null;
     for (const id of DIALOGS) $(id).hidden = true;
@@ -269,6 +270,7 @@
       else if (m.t === 'f') onFast(m);
       else if (m.t === 'e') onEvent(m.ev);
       else if (m.t === 'map') onMap(m);
+      else if (m.t === 'rp') onReplay(m);
     } catch (err) { console.warn('[hra] chybná zpráva', err); }
   }
   // Mapy od hostitele (posílá je jen jednou, v přípravně). Platí jen ta, jejíž otisk sedí.
@@ -307,7 +309,7 @@
     updateOwn();
     if (inLobby()) { people = S.roster.length; drawLobby(); return; }
     const was = prev && prev.phase === 'game' ? prev.game : null, st = m.game.state;
-    H9.music.set(st === 'meeting' ? 'meeting' : st === 'end' ? 'lobby' : 'game');
+    if (!rp.open) H9.music.set(st === 'meeting' ? 'meeting' : st === 'end' ? 'lobby' : 'game');   // při přehrání kola hudba mlčí
     if (was && was.you.alive && !you().alive) { closeDialogs(); buildActions(); }
     if (st === 'meeting') {
       if (!was || was.state !== 'meeting') {
@@ -523,6 +525,8 @@
     lastVent = null;
     world.setVents(new Set());
     $('scanbar').toggleAttribute('hidden', true);
+    rpParts = rpData = null;                     // přehrání patří jen ke kolu, které právě skončilo
+    $('rp-open').hidden = true;
     if (!inGame()) { sea.clear(); return; }
     haul = { scans: 0, photos: 0 };
     roundT = 0;
@@ -595,6 +599,7 @@
     }));
     $('again').disabled = !session || !session.room;
     $('again').textContent = session && session.room ? 'Zpět do přípravny' : 'Čeká se na hostitele…';
+    $('rp-open').hidden = !rpData;
     $('end-saved').textContent = '';
     const shown = session, round = { role: you().role, won, online: !!(session && session.online && people >= 2), ...haul };
     // Upravená hra (mód z „+ Kód“) se do statistik ani odměn nepočítá
@@ -603,6 +608,244 @@
     else H9.account.finished(round).then((text) => { if (session === shown && !$('end').hidden) $('end-saved').textContent = text; });
     $('end').hidden = false;
     if (won) snd.win(); else if (r.winner === 'draw') snd.draw(); else snd.lose();
+  }
+
+  // =================== přehrání kola ===================
+  // Záznam pošle hostitel až po konci kola (zprávy 'rp', room.js), kontroluje ho cfg.cleanReplay.
+  // Okno ukáže mapu stanice jako v kole, roboty jako tečky se jmény, posuvník času a události.
+  // Hraje 4× rychleji, u porady se na chvíli zastaví a ukáže, co kdo řekl. Za sledování nejsou odměny.
+  const RP_SPEED = 4, RP_HOLD = 3, RP_MEET = 6;           // rychlost, zastavení u porady (s), jak dlouho je porada vidět (s kola)
+  const RP_K = 19, RP_FW = d.W * RP_K, RP_FH = d.D * RP_K;  // velikost patra na plátně (stejná jako mapa v kole)
+  let rpParts = null, rpData = null;                     // přicházející části a hotový záznam
+  const rp = { open: false, t: 0, playing: false, hold: 0, mood: 'lobby', base: null, tall: null, at: null, meets: [], rows: [], meet: -2, now: -2, text: '', painted: -1 };
+  function onReplay(m) {
+    if (!inGame() || ![m.r, m.i, m.n].every(Number.isInteger) || m.n < 1 || m.n > 40 || m.i < 0 || m.i >= m.n) return;
+    if (!rpParts || rpParts.r !== m.r || rpParts.list.length !== m.n) rpParts = { r: m.r, list: new Array(m.n).fill(null), got: 0 };
+    if (rpParts.list[m.i]) return;
+    rpParts.list[m.i] = m;
+    if (++rpParts.got < m.n) return;
+    const data = cfg.cleanReplay(rpParts.list);
+    rpParts = null;
+    if (!data || data.map !== d.mapKey) return;          // jinou mapu by nešlo nakreslit
+    rpData = data;
+    $('rp-open').hidden = false;
+  }
+  const rpName = (i) => (rpData.ps[i] ? rpData.ps[i].name : '?');
+  const rpRole = (i) => (rpData.ps[i] && roleInfo(rpData.ps[i].role)) || cfg.ROLES.crew;
+  const rpColor = (i) => cfg.LOOK.color[rpData.ps[i].color][1];
+  const rpRoom = (L, x2, z2) => { const a = d.byId[d.areaAt(L, x2 / 2, z2 / 2)]; return a && a.name ? a.name : 'chodba'; };
+  const rpClock = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+  const rpVote = (out) => (out >= 0 ? 'Vyhlasován: ' + rpName(out) + ' (' + rpRole(out).name + ')' : out === -2 ? 'Hlasování: remíza, nikdo neodchází' : 'Hlasování: nikdo nebyl vyhlasován');
+  // Ikona, barva a text události do seznamu (věty z porad do seznamu nepatří)
+  function rpText(e) {
+    const [, k, a, b] = e;
+    if (k === 'z') return ['bolt', '#ff5a4a', (a >= 0 ? rpName(a) + ' zhasl robota ' + rpName(b) : rpName(b) + ' zhasl') + ' · ' + rpRoom(e[4], e[5], e[6])];
+    if (k === 'm') return [b >= 0 ? 'megaphone' : 'bell', '#ffc94d', 'Porada: ' + rpName(a) + (b >= 0 ? ' našel zhaslého robota ' + rpName(b) : ' zazvonil na zvon')];
+    if (k === 'v') return ['hand', '#ffc94d', rpVote(a)];
+    if (k === 's') return ['warn', '#ff9e5c', 'Sabotáž: ' + { lights: 'výpadek proudu', flood: d.mapKey ? 'voda stoupá' : 'zaplavení tunelu', noise: 'rušení signálu' }[a]];
+    if (k === 'f') return ['check', '#8dffb0', 'Sabotáž je opravená'];
+    if (k === 'l') return ['door', '#9cc3d1', rpName(a) + ' odešel, robota převzal autopilot'];
+    if (k === 'e') return ['trophy', '#e9fbff', 'Konec kola' + (a ? ': ' + a : '')];
+    return null;
+  }
+  // Porady: kdo svolal, co kdo řekl a jak hlasování dopadlo (věty a výsledek mají stejný čas jako porada)
+  function rpMeetings() {
+    const out = [];
+    for (const e of rpData.ev) {
+      const m = out[out.length - 1];
+      if (e[1] === 'm') out.push({ t: e[0], by: e[2], victim: e[3], lines: [], out: null });
+      else if (m && e[0] === m.t && e[1] === 'c') m.lines.push(e);
+      else if (m && e[0] === m.t && e[1] === 'v') m.out = e[2];
+    }
+    return out;
+  }
+  function openReplay() {
+    if (!rpData || rp.open || !inGame()) return;
+    rp.open = true;
+    rp.mood = H9.music.mood;
+    H9.music.set('off');                                 // ozývají se jen události z přehrání
+    rp.meets = rpMeetings();
+    Object.assign(rp, { t: 0, hold: 0, playing: true, meet: -2, now: -2, text: '' });
+    rp.rows = [];
+    const len = Math.max(rpData.len, 0.1);
+    $('rp-list').replaceChildren(...rpData.ev.map((e) => {
+      const info = rpText(e);
+      if (!info) return null;
+      const li = el('li'), b = el('button'), mark = el('i');
+      b.type = 'button';
+      b.append(el('time', '', rpClock(e[0])), H9.icon(info[0]), el('span', '', info[2]));
+      b.style.setProperty('--c', info[1]);
+      // Porada: zastaví na ní a ukáže věty. Jinak skočí kousek před událost a hraje.
+      b.addEventListener('click', () => { if (e[1] === 'm') rpSeek(e[0], false); else rpSeek(e[0] - 1.5, true); b.blur(); });
+      li.append(b);
+      mark.style.left = (100 * e[0] / len) + '%';
+      mark.style.background = info[1];
+      rp.rows.push({ e, li, mark });
+      return li;
+    }).filter(Boolean));
+    $('rp-marks').replaceChildren(...rp.rows.map((r) => r.mark));
+    $('rp-time').max = String(len);
+    $('rp-time').value = '0';
+    rpLayout();
+    $('rp-meet').hidden = true;
+    $('replay').hidden = false;
+    rpPlayButton();
+    rpPaint();
+    $('rp-play').focus();
+  }
+  function closeReplay() {
+    if (!rp.open) return;
+    rp.open = false;
+    rp.playing = false;
+    $('replay').hidden = true;
+    H9.music.set(rp.mood);
+  }
+  // Plátno podle obrazovky: na šířku patra vedle sebe (jako mapa v kole), na výšku pod sebou.
+  // Podklad stanice se nakreslí jednou, každý snímek se jen překreslí roboti.
+  function rpLayout() {
+    rp.tall = innerHeight > innerWidth;
+    const c = $('rpcanvas'), w = rp.tall ? RP_FW + 50 : 1240, h = rp.tall ? 56 + RP_FH * 2 + 74 : 56 + RP_FH + 14;
+    rp.at = rp.tall ? (L) => [25, L === 1 ? 56 : 116 + RP_FH] : (L) => [L === 1 ? 25 : 645, 56];
+    c.width = w; c.height = h;
+    rp.base = document.createElement('canvas');
+    rp.base.width = w; rp.base.height = h;
+    paintStation(rp.base.getContext('2d'), w, h, 0, rp.at);
+    rp.painted = -1;
+  }
+  function rpPlayButton() {
+    const b = $('rp-play');
+    b.replaceChildren(H9.icon(rp.playing ? 'pause' : 'play'), el('span', '', rp.playing ? 'Pauza' : 'Přehrát'));
+    b.setAttribute('aria-label', rp.playing ? 'Pauza' : 'Přehrát');
+  }
+  function rpToggle() {
+    if (!rp.open) return;
+    if (!rp.playing && rp.t >= rpData.len - 0.05) rp.t = 0;   // na konci začne znovu
+    rp.playing = !rp.playing;
+    rpPlayButton();
+  }
+  function rpSeek(t, play) {
+    rp.t = Math.max(0, Math.min(rpData.len, t));
+    rp.hold = 0;
+    if (play !== undefined && play !== rp.playing) { rp.playing = play; rpPlayButton(); }
+  }
+  // Poloha robota j v čase t: mezi snímky plynule, ale přes poradu, průlez nebo jiné patro skokem
+  function rpPos(j, t) {
+    const fr = rpData.fr, f = Math.max(0, Math.min(fr.length - 1, t / rpData.dt)), i0 = Math.floor(f), i1 = Math.min(fr.length - 1, i0 + 1);
+    const A = fr[i0], B = fr[i1], o = j * 4, a = f - i0, t0 = i0 * rpData.dt, t1 = i1 * rpData.dt;
+    const meet = rp.meets.find((m) => m.t > t0 && m.t <= t1);
+    if (meet || A[o] !== B[o] || A[o + 3] === 2 || B[o + 3] === 2) {
+      const S2 = (meet ? t >= meet.t : a >= 0.5) ? B : A;
+      return { L: S2[o], x: S2[o + 1] / 2, z: S2[o + 2] / 2, s: S2[o + 3] };
+    }
+    return { L: A[o], x: (A[o + 1] + (B[o + 1] - A[o + 1]) * a) / 2, z: (A[o + 2] + (B[o + 2] - A[o + 2]) * a) / 2, s: a < 0.5 ? A[o + 3] : B[o + 3] };
+  }
+  function stepReplay(dt) {
+    if (!rp.open) return;
+    if (rp.tall !== innerHeight > innerWidth) rpLayout();
+    if (rp.playing) {
+      if (rp.hold > 0) rp.hold -= dt;
+      else {
+        let to = Math.min(rpData.len, rp.t + dt * RP_SPEED);
+        for (const e of rpData.ev) {
+          if (e[0] <= rp.t || e[0] > to) continue;
+          // Zvuky jen z přehrání: zhasnutí, sabotáž, oprava, odchod, porada (u ní se přehrávání zastaví)
+          if (e[1] === 'z') snd.zap(); else if (e[1] === 's') snd.alarm(); else if (e[1] === 'f') snd.good(); else if (e[1] === 'l') snd.clang(0.5);
+          if (e[1] === 'm') { snd.bell(); to = e[0]; rp.hold = RP_HOLD; break; }
+        }
+        rp.t = to;
+        if (rp.t >= rpData.len) { rp.playing = false; rpPlayButton(); }
+      }
+    }
+    if (rp.t !== rp.painted || rp.hold > 0) rpPaint();          // v pauze se nepřekresluje
+  }
+  // Okénko porady nad mapou: kdo ji svolal, věty (lež dostane červené „Nesedí“) a výsledek hlasování
+  function rpMeetBox(i) {
+    if (i === rp.meet) return;
+    rp.meet = i;
+    const box = $('rp-meet');
+    box.hidden = i < 0;
+    if (i < 0) return;
+    const m = rp.meets[i], rows = [el('h3', '', 'Porada · ' + rpName(m.by) + (m.victim >= 0 ? ' našel zhaslého robota ' + rpName(m.victim) : ' zazvonil na zvon'))];
+    for (const [, , who, text, wrong] of m.lines) {
+      const p = el('p'), b = el('b', '', rpName(who) + ': ');
+      b.style.color = textHex(rpColor(who));
+      p.append(b, document.createTextNode(text));
+      if (wrong) p.append(el('span', 'rp-bad', 'Nesedí: byl v ' + wrong));
+      rows.push(p);
+    }
+    if (!m.lines.length) rows.push(el('p', 'rp-dim', 'Nikdo nic neřekl.'));
+    rows.push(el('p', 'rp-out', m.out === null ? 'Porada skončila koncem kola.' : rpVote(m.out)));
+    box.replaceChildren(...rows);
+    box.scrollTop = 0;
+  }
+  function rpPaint() {
+    const t = rp.t, c = $('rpcanvas'), g = c.getContext('2d');
+    rp.painted = t;
+    g.drawImage(rp.base, 0, 0);
+    const P = (L, x, z) => { const [ox, oy] = rp.at(L); return [ox + (x / 2 + d.W / 2) * RP_K, oy + (z / 2 + d.D / 2) * RP_K]; };
+    // Roboti: zhaslí a v průlezu průhlední, sabotéři s červeným kroužkem, jméno nad tečkou
+    const size = rp.tall ? 22 : 14, dot = rp.tall ? 9 : 7;   // na výšku se plátno víc zmenšuje
+    g.font = '700 ' + size + 'px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const bots = rpData.ps.map((p, j) => [j, rpPos(j, t)]).filter(([, q]) => q.L === 0 || q.L === 1).sort((a, b) => (b[1].s === 1) - (a[1].s === 1));
+    // Jména se nesmí překrývat: když nad tečkou není místo, zkusí se pod ní, jinak se jméno vynechá (živí mají přednost)
+    const taken = [], free = (x, y, w) => !taken.some((r) => Math.abs(r[0] - x) < (r[2] + w) / 2 + 2 && Math.abs(r[1] - y) < size);
+    const spot = new Map();
+    for (const [j, q] of [...bots].reverse()) {
+      const [x, y] = P(q.L, q.x, q.z), w = g.measureText(rpName(j)).width;
+      const ly = [y - size - 2, y + size + 2].find((v) => free(x, v, w));
+      if (ly !== undefined) { taken.push([x, ly, w]); spot.set(j, ly); }
+    }
+    for (const [j, q] of bots) {
+      const [x, y] = P(q.L, q.x, q.z), col = rpColor(j);
+      g.save();
+      g.globalAlpha = q.s === 1 ? 0.38 : q.s === 2 ? 0.6 : 1;
+      if (rpRole(j).team === 'sab') { g.strokeStyle = '#ff5a4a'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, dot + 4, 0, 7); g.stroke(); }
+      if (q.s === 2) g.setLineDash([3, 3]);
+      g.fillStyle = hex(col); g.strokeStyle = q.s === 2 ? '#e9fbff' : '#03202f'; g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, dot, 0, 7); g.fill(); g.stroke();
+      g.setLineDash([]);
+      if (q.s === 1) { g.strokeStyle = '#03202f'; g.beginPath(); g.moveTo(x - 4, y - 4); g.lineTo(x + 4, y + 4); g.moveTo(x + 4, y - 4); g.lineTo(x - 4, y + 4); g.stroke(); }
+      if (spot.has(j)) {
+        g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,34,.9)'; g.strokeText(rpName(j), x, spot.get(j));
+        g.fillStyle = textHex(col); g.fillText(rpName(j), x, spot.get(j));
+      }
+      g.restore();
+    }
+    // Místa zhasnutí (červený křížek nad roboty): do další porady, v módech bez porad 30 s; čerstvé zhasnutí ještě zablikne
+    let since = 0;
+    for (const m of rp.meets) if (m.t <= t) since = m.t;
+    for (const e of rpData.ev) {
+      if (e[1] !== 'z' || e[0] > t || e[0] < since || (e[0] === since && since > 0) || (e[4] !== 0 && e[4] !== 1)) continue;
+      if (rpData.mode !== 0 && t - e[0] > 30) continue;
+      const [x, y] = P(e[4], e[5] / 2, e[6] / 2), age = t - e[0], r = dot + 1;
+      if (age < 2) { g.strokeStyle = 'rgba(255,90,74,' + (1 - age / 2) + ')'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 10 + age * 14, 0, 7); g.stroke(); }
+      g.lineWidth = 7; g.strokeStyle = 'rgba(2,22,34,.85)';
+      g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke();
+      g.lineWidth = 4; g.strokeStyle = '#ff5a4a'; g.stroke();
+    }
+    // Posuvník, čas, porada, popisek a zvýrazněná událost
+    if (document.activeElement !== $('rp-time')) $('rp-time').value = String(t);
+    const clock = rpClock(t) + ' / ' + rpClock(rpData.len);
+    if ($('rp-clock').textContent !== clock) $('rp-clock').textContent = clock;
+    let meet = -1;
+    rp.meets.forEach((m, i) => { if (t >= m.t && (t - m.t < RP_MEET || (i === rp.meet && rp.hold > 0))) meet = i; });
+    rpMeetBox(meet);
+    let now = -1;
+    rp.rows.forEach((r, i) => { if (r.e[0] <= t) now = i; });
+    if (now !== rp.now) {
+      if (rp.rows[rp.now]) rp.rows[rp.now].li.classList.remove('now');
+      if (rp.rows[now]) rp.rows[now].li.classList.add('now');
+      rp.now = now;
+    }
+    // Popisek: běžící sabotáž a poslední událost (pár sekund kola)
+    let sab = '';
+    for (const e of rpData.ev) {
+      if (e[0] > t) break;
+      if (e[1] === 's') sab = rpText(e)[2]; else if (e[1] === 'f' || e[1] === 'm' || e[1] === 'e') sab = '';
+    }
+    const last = rp.rows[now] && t - rp.rows[now].e[0] < 8 ? rpText(rp.rows[now].e)[2] : '';
+    const text = [sab, last !== sab ? last : ''].filter(Boolean).join(' · ');
+    if (text !== rp.text) { rp.text = text; $('rp-now').textContent = text; $('rp-now').classList.toggle('bad', !!sab); }
   }
 
   // =================== přípravna ===================
@@ -1012,16 +1255,17 @@
     $('map').hidden = false;
     drawMap();
   }
-  function drawMap() {
-    if (!inGame() || !F) return;
-    const c = $('mapcanvas'), g = c.getContext('2d'), k = 19, t = performance.now() / 1000;
-    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+  // Společný podklad mapy stanice (mapa v kole i přehrání kola): pozadí, patra, podlahy, stěny, výtah a názvy místností.
+  // at(L) = levý horní roh patra L na plátně (nadpis patra je 30 px nad ním), P(bod) = kde je bod stanice na plátně.
+  // under(L, P) kreslí značky pod názvy místností, over(L, P) nad ně.
+  function paintStation(g, w, h, t, at, under, over) {
+    const k = 19;
     // Pozadí: hlubina s jemnou tečkovanou mřížkou
-    const bg = g.createLinearGradient(0, 0, 0, c.height);
+    const bg = g.createLinearGradient(0, 0, 0, h);
     bg.addColorStop(0, '#06304a'); bg.addColorStop(1, '#021622');
-    g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
     g.fillStyle = 'rgba(127,232,255,.08)';
-    for (let y = 10; y < c.height; y += 18) for (let x = 10; x < c.width; x += 18) g.fillRect(x, y, 1.6, 1.6);
+    for (let y = 10; y < h; y += 18) for (let x = 10; x < w; x += 18) g.fillRect(x, y, 1.6, 1.6);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineCap = 'round';
     const pill = (text, x, y, color, size = 13) => {
       g.font = '700 ' + size + 'px "Segoe UI", sans-serif';
@@ -1033,14 +1277,14 @@
       g.fillStyle = '#f2fdff'; g.fillText(text, x, y + 0.5);
     };
     for (let L = 1; L >= 0; L--) {
-      const ox = L === 1 ? 25 : 645, oy = 56, mid = ox + (d.W * k) / 2;
+      const [ox, oy] = at(L), mid = ox + (d.W * k) / 2, top = oy - 30;
       const P = (p) => [ox + (p.x / 2 + d.W / 2) * k, oy + (p.z / 2 + d.D / 2) * k];
       // Nadpis patra s linkami po stranách
       g.font = '800 18px "Segoe UI", sans-serif'; g.fillStyle = '#e9fbff';
       const title = L ? 'HORNÍ PATRO' : 'DOLNÍ PATRO', tw = g.measureText(title).width / 2 + 14;
-      g.fillText(title, mid, 26);
+      g.fillText(title, mid, top);
       g.strokeStyle = 'rgba(127,232,255,.35)'; g.lineWidth = 1.5;
-      g.beginPath(); g.moveTo(ox + 10, 26); g.lineTo(mid - tw, 26); g.moveTo(mid + tw, 26); g.lineTo(ox + d.W * k - 10, 26); g.stroke();
+      g.beginPath(); g.moveTo(ox + 10, top); g.lineTo(mid - tw, top); g.moveTo(mid + tw, top); g.lineTo(ox + d.W * k - 10, top); g.stroke();
       // Podlaha po buňkách: místnosti v barvě, chodby tmavší, šachta jako voda
       for (let z = 0; z < d.D; z++) for (let x = 0; x < d.W; x++) {
         const id = d.cell(L, x, z);
@@ -1105,6 +1349,26 @@
         g.beginPath(); g.arc(x, y, 7, 0, 7); g.stroke();
         g.beginPath(); g.moveTo(x - 3, y - 1); g.lineTo(x, y - 4); g.lineTo(x + 3, y - 1); g.moveTo(x - 3, y + 1); g.lineTo(x, y + 4); g.lineTo(x + 3, y + 1); g.stroke();
       }
+      if (under) under(L, P);
+      // Názvy místností ve štítcích
+      for (const a of d.AREAS) if (a.level === L && (a.type === 'room' || a.id === 'tunnel')) {
+        if (d.custom) {                                      // vlastní mapa: štítek doprostřed buněk místnosti
+          let sx = 0, sz = 0, n = 0;
+          for (let z = a.z0; z < a.z1; z++) for (let x = a.x0; x < a.x1; x++) if (d.cell(L, x, z) === a.id) { sx += x + 0.5; sz += z + 0.5; n++; }
+          if (n) pill(a.name, ox + (sx / n) * k, oy + (sz / n) * k, hex(a.color));
+          continue;
+        }
+        const tx = ox + ((a.x0 + a.x1) / 2) * k, ty = oy + (a.id === 'tunnel' ? a.z1 + 1.1 : a.id === 'bridge' ? a.z0 + 1.1 : a.z1 - 0.9) * k;
+        pill(a.name, tx, ty, hex(a.color));
+      }
+      if (over) over(L, P);
+    }
+  }
+  function drawMap() {
+    if (!inGame() || !F) return;
+    const c = $('mapcanvas'), g = c.getContext('2d'), t = performance.now() / 1000;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    paintStation(g, c.width, c.height, t, (L) => [L === 1 ? 25 : 645, 56], (L, P) => {
       // Značky
       if (isSab()) for (const h of d.HATCHES) if (h.level === L) {
         const [x, y] = P(h), col = h.net === 'west' ? '#ff6b5c' : '#ff9e5c';
@@ -1163,17 +1427,7 @@
         g.fillStyle = col; g.strokeStyle = '#03202f'; g.lineWidth = 1.5;
         g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fill(); g.stroke();
       }
-      // Názvy místností ve štítcích
-      for (const a of d.AREAS) if (a.level === L && (a.type === 'room' || a.id === 'tunnel')) {
-        if (d.custom) {                                      // vlastní mapa: štítek doprostřed buněk místnosti
-          let sx = 0, sz = 0, n = 0;
-          for (let z = a.z0; z < a.z1; z++) for (let x = a.x0; x < a.x1; x++) if (d.cell(L, x, z) === a.id) { sx += x + 0.5; sz += z + 0.5; n++; }
-          if (n) pill(a.name, ox + (sx / n) * k, oy + (sz / n) * k, hex(a.color));
-          continue;
-        }
-        const tx = ox + ((a.x0 + a.x1) / 2) * k, ty = oy + (a.id === 'tunnel' ? a.z1 + 1.1 : a.id === 'bridge' ? a.z0 + 1.1 : a.z1 - 0.9) * k;
-        pill(a.name, tx, ty, hex(a.color));
-      }
+    }, (L, P) => {
       // Ty: šipka ve směru pohledu
       if (me.level === L) {
         const [x, y] = P(me), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
@@ -1190,7 +1444,7 @@
         g.closePath(); g.fill(); g.stroke();
         g.restore();
       }
-    }
+    });
     // Vysvětlivky dole
     const legend = [['me', 'Ty'], ['task', 'Tvůj úkol'], ['mod', 'Pozorovací modul'], ['lift', 'Výtah'], ['door', 'Průchod'], ['win', 'Okno']];
     if (isSab()) legend.splice(3, 0, ['hatch', 'Průlez']);
@@ -1583,6 +1837,7 @@
       camera.lookAt(0, 4, 0);
     }
     mg.update(dt);
+    stepReplay(dt);
     const game = inGame() && F, sab = game && F.sb ? F.sb[0] : null;
     world.blackout = sab === 'lights';
     const rise = sab === 'flood' && num(F.sb[1]) ? 0.25 + Math.max(0, 1 - F.sb[1] / S.settings.floodTime) * 1.1 : 0;
@@ -1639,6 +1894,7 @@
         if (!open && !wasTyping) openPause();
         return;
       }
+      if (rp.open && e.code === 'Space' && !/^(BUTTON|INPUT)$/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); rpToggle(); return; }
       if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'KeyM' && !$('map').hidden) { $('map').hidden = true; return; }
       if (busy()) return;
@@ -1746,6 +2002,11 @@
     click('copy', copyInvite);
     click('b-invite', () => H9.account.openFriends());
     click('again', () => { if (amHost()) { session.room.toLobby(); session.room.tick(0.3); } });
+    click('rp-open', openReplay);
+    click('rp-play', rpToggle);
+    click('rp-close', closeReplay);
+    // Posuvník: tažením se přehrání zastaví a skočí na zvolený čas
+    $('rp-time').addEventListener('input', () => { if (rp.open) rpSeek(Number($('rp-time').value) || 0, false); });
     click('skip', () => session && session.send({ t: 'vote', id: null }));
     click('randomlook', () => {
       const change = {};
@@ -2008,7 +2269,7 @@
     if (/[#&]debug\b/.test(location.hash)) {
       H9.debug = {
         me, ents, bodies, act, leave, scene, renderer, world, cut, composer, bloom, get quality() { return qLevel; }, get sea() { return sea; }, get haul() { return haul; },
-        get S() { return S; }, get F() { return F; }, get room() { return session && session.room; }, get session() { return session; },
+        get S() { return S; }, get F() { return F; }, get room() { return session && session.room; }, get session() { return session; }, get replay() { return rpData && { data: rpData, view: rp }; },
         frame: (ms = 33) => frame(last + ms, true),
         look(y, p) { yaw = y; pitch = p; },
         third(v) { thirdPerson = v; },

@@ -156,6 +156,7 @@
     },
     enabled(v) { on = !!v; apply(); },
     get on() { return on; },
+    get mood() { return mood; },
     start() { if (!timer) timer = setInterval(tick, 80); },
   };
 })();
