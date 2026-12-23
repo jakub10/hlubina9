@@ -599,7 +599,7 @@ body.cut :is(#hud, #play, #meeting, #end, #toasts, #vignette) { visibility: hidd
 
 /* Mobil na výšku: mapa, nastavení a porada dostanou skoro celou šířku okna (rám zůstane vidět nahoře a dole) */
 @media (max-width: 640px) and (orientation: portrait) {
-  #map > .card.wide { padding-left: calc(var(--w) * .035); padding-right: calc(var(--w) * .035); }
+  #map > .card.wide, #replay > .card.wide { padding-left: calc(var(--w) * .035); padding-right: calc(var(--w) * .035); }
   #settings > .card.wide, #meeting > .card.wide { padding-left: calc(var(--w) * .07); padding-right: calc(var(--w) * .07); }
   .set { grid-template-columns: 1fr 40px 78px 40px; }
   .set:has(small) > span { grid-column: 1 / -1; }

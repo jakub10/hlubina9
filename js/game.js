@@ -681,9 +681,9 @@
     $('rp-marks').replaceChildren(...rp.rows.map((r) => r.mark));
     $('rp-time').max = String(len);
     $('rp-time').value = '0';
-    rpLayout();
     $('rp-meet').hidden = true;
-    $('replay').hidden = false;
+    $('replay').hidden = false;                          // nejdřív okno ukázat: písmo mapy se řídí její skutečnou velikostí
+    rpLayout();
     rpPlayButton();
     rpPaint();
     $('rp-play').focus();
