@@ -56,9 +56,57 @@
       glow: new T.MeshBasicMaterial(),    // při výpadku proudu zhasne
       alive: new T.MeshBasicMaterial(),   // svítí pořád (nouzová světla, život)
       glass: new T.MeshBasicMaterial({ transparent: true, opacity: 0.12, depthWrite: false }),
+      pane: new T.MeshBasicMaterial({ transparent: true, opacity: 0.12, depthWrite: false }),   // rovná skla (okna, zábradlí)
       paint: new T.MeshStandardMaterial({ roughness: 0.42, metalness: 0.25, envMapIntensity: 0.7 }),   // lakovaný plech
+      mirror: new T.MeshStandardMaterial({ roughness: 0.05, metalness: 1, envMapIntensity: 1.5 }),     // zrcadlo v šatníku
       plant: H9.shapes.leafMaterial(T, time),
       coral: H9.shapes.coralMaterial(T),
+    };
+    // Objem svítících a skleněných věcí. Koule, válce a prstence jsou uprostřed jasné a ke kraji tmavnou (sklo naopak
+    // na kraji houstne a dostane odlesk). Rovné plochy se poznají podle toho, že se jejich směr nemění, a zůstanou, jak byly.
+    const volume = (mat, body) => {
+      mat.onBeforeCompile = (s) => {
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGn; varying vec3 vGp;')
+          .replace('#include <project_vertex>', `#include <project_vertex>
+            vec3 gn = normal;
+            #ifdef USE_INSTANCING
+              mat3 im = mat3(instanceMatrix);
+              gn = im * (gn / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2])));
+            #endif
+            vGn = normalize(normalMatrix * gn); vGp = -mvPosition.xyz;`);
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGn; varying vec3 vGp;')
+          .replace('#include <opaque_fragment>', `
+            float bend = fwidth(vGn.x) + fwidth(vGn.y) + fwidth(vGn.z);
+            vec3 gN = normalize(vGn), gV = normalize(vGp);
+            if (dot(gN, gV) < 0.) gN = -gN;
+            float facing = dot(gN, gV);
+            if (bend > 1e-4) { ${body} }
+            #include <opaque_fragment>`);
+      };
+    };
+    const LIT = `outgoingLight *= mix(.42, 1.08, smoothstep(0., .85, facing));
+      float top = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+      outgoingLight = mix(outgoingLight, vec3(top), pow(facing, 7.) * .4);`;
+    volume(M.glow, LIT);
+    volume(M.alive, LIT);
+    volume(M.glass, `float rim = pow(1. - facing, 2.2);
+      float spark = pow(max(0., dot(reflect(-gV, gN), normalize(vec3(-.45, .7, .55)))), 38.);
+      diffuseColor.a *= mix(.6, 3.4, rim);
+      outgoingLight = mix(outgoingLight, vec3(1.), spark);
+      diffuseColor.a = max(diffuseColor.a, spark * .7);`);
+    // Okna a zábradlí: zpříma čirá, zešikma se lesknou. Dřív ležel přes všechno za sklem světlý závoj.
+    // Průhlednost se počítá jen v rozích skla, protože skla se na obrazovce hodně překrývají.
+    M.pane.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vPane;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vec3 pn = normal;
+          #ifdef USE_INSTANCING
+            pn = mat3(instanceMatrix) * pn;
+          #endif
+          float side = 1. - abs(dot(normalize(normalMatrix * pn), normalize(mvPosition.xyz)));
+          vPane = mix(.3, 1.5, side * side * side);`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPane;')
+        .replace('#include <opaque_fragment>', 'diffuseColor.a *= vPane;\n#include <opaque_fragment>');
     };
     // Tmavé kouty: podlaha, strop a stěny se u hran plynule ztmaví, jako by se tam světlo nedostalo.
     // Údaje má každý díl v aAo (viz add): podlaha = u kterých čtyř stran stojí zeď,
@@ -163,6 +211,7 @@
     const tmp = new T.Object3D();
     const BIG = { cyl: 0.5, ball: 0.5, ring: 0.6 };
     function add(geo, mat, x, y, z, sx, sy, sz, color = 0xffffff, rx = 0, ry = 0, rz = 0, boost = 1, ao = null) {
+      if (mat === 'glass' && geo === 'box') mat = 'pane';
       if (BIG[geo] && Math.max(sx, geo === 'ring' ? sy : sz) >= BIG[geo]) geo += 'Big';
       const k = zone + '|' + geo + '|' + mat;
       if (!parts.has(k)) parts.set(k, []);
@@ -657,6 +706,7 @@
         const y = 0.5 + r * 0.9, zz = Z - 1.35 + i * 0.68;
         add('cyl', 'glass', X, y, zz, 0.4, 0.55, 0.4, 0xe8dcff);
         add('ball', 'alive', X, y - 0.02, zz, 0.2, 0.28, 0.2, [0xb58cff, 0x5dffa0, 0xff8fb3, 0x39d0ff][(r + i) % 4], 0, 0, 0, 1.1);
+        for (const up of [-0.27, 0.27]) add('cyl', 'metal', X, y + up, zz, 0.43, 0.06, 0.43, 0x9fb4c0);   // víčko a dno sklenice
       }
     }
     // Tlaková komora – potápěčský zvon
@@ -932,7 +982,7 @@
       for (let i = 0; i < 5; i++) {
         const [X, Z] = P(24.6 + i * 0.7, 18.7);
         add('box', 'metal', X, 0.75, Z, 1.15, 1.5, 0.55, 0x3a4a2c);
-        add('box', 'glow', X, 0.5 + (i % 3) * 0.12, Z - 0.29, 0.8, 0.5 + (i % 3) * 0.25, 0.02, 0x8dff7a, 0, 0, 0, 0.8);
+        for (let k = 0; k < 5; k++) add('box', 'glow', X, 0.36 + k * 0.2, Z - 0.29, 0.8, 0.14, 0.02, 0x8dff7a, 0, 0, 0, k < 3 + (i * 2) % 3 ? 0.8 : 0.08);   // dílky nabití
         add('box', 'metal', X, 1.55, Z, 0.25, 0.1, 0.25, 0xffd84d);
       }
       const [TX, TZ] = P(26, 15);
@@ -946,7 +996,7 @@
       // Šatník: pódium a velké kulaté zrcadlo
       let { px: X, pz: Z } = d.LOBBY.wardrobe;
       add('box', 'metal', X, LY + 0.3, Z, 1.0, 0.6, 2.5, 0x3c5563);
-      add('ball', 'glow', X, LY + 1.95, Z, 0.12, 2.3, 2.3, 0xff9ecb, 0, 0, 0, 0.6);
+      add('ball', 'mirror', X, LY + 1.95, Z, 0.14, 2.3, 2.3, 0xe9f4f8);
       add('ring', 'metal', X, LY + 1.95, Z, 2.4, 2.4, 2.4, 0xe8a08f, 0, Math.PI / 2);
       add('ring', 'glow', d.LOBBY.wardrobe.x, LY + 0.04, Z, 1.7, 1.7, 0.5, 0xff9ecb, Math.PI / 2, 0, 0, 1.5);
       for (let i = 0; i < 7; i++) {
@@ -1056,7 +1106,7 @@
         }
         const im = new T.InstancedMesh(shape, M[mat], list.length);
         list.forEach((p, i) => { im.setMatrixAt(i, p.m); im.setColorAt(i, p.c); });
-        if (mat === 'glass') im.renderOrder = 5;
+        if (mat === 'glass' || mat === 'pane') im.renderOrder = 5;
         im.frustumCulled = false;
         const group = groups[where === 'station' ? 'base' : where];
         group.add(im);
@@ -1098,12 +1148,61 @@
     baseFlood.visible = false;
     groups.base.add(baseFlood);
 
+    // ---------- moře v dálce ----------
+    // Místo jedné barvy: nahoře prosvítá hladina, dole je tma a na obzoru stojí dvě řady skal. Barvy se počítají jen
+    // ve vrcholech, takže to nestojí skoro nic. Koule se drží kolem kamery a kreslí se až po ostatních neprůhledných věcech.
+    const deep = new T.Mesh(H9.shapes.horizon(T), new T.ShaderMaterial({
+      side: T.DoubleSide, depthWrite: false, uniforms: { uFog: { value: scene.fog.color } },
+      vertexShader: `attribute float aRow; varying vec3 vC; uniform vec3 uFog;
+        void main(){ float h = normalize(position).y;                                       // aRow: 0 = voda, 1 = vzdálené skály, 2 = bližší
+        vec3 light = uFog * vec3(5., 3.6, 2.9) + vec3(.004, .02, .024);                      // barva vody proti hladině
+        vec3 c = mix(uFog * .7, uFog * vec3(2.2, 2.2, 2.), smoothstep(-.32, .02, h));
+        c = mix(c, light, smoothstep(0., .8, h) * .9);
+        if (h > -.3) c = aRow > 1.5 ? mix(c, uFog * .85, .85) : aRow > .5 ? mix(c, uFog * 1.55, .75) : c;   // dole skály splynou s vodou
+        vC = c; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = gl_Position.w * .99999; }`,
+      fragmentShader: `varying vec3 vC;
+        void main(){ gl_FragColor = vec4(vC, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        }`,
+    }));
+    deep.renderOrder = 20;
+    deep.frustumCulled = false;
+    scene.add(deep);
+    // Vysoké chaluhy kolem stanice sahají až k oknům horního patra a vlní se
+    const kelpMat = new T.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: T.DoubleSide, emissive: 0x0b2f2c });
+    kelpMat.onBeforeCompile = (s) => {
+      s.uniforms.uT = time;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          float sway = uT * .7 + instanceMatrix[3].x * .8 + instanceMatrix[3].z * .5;
+          transformed.x += (sin(sway - position.y * 3.) + sin(sway * .6)) * position.y * position.y * .7;
+          transformed.z += cos(sway * .8 - position.y * 2.5) * position.y * position.y * .6;`);
+    };
+    {
+      const at2 = [], edge = [wx(0), wx(d.W), wz(0), wz(d.D)];
+      for (let i = 0; i < 64; i++) {                         // vlastní náhoda (sin), aby se neposunulo ostatní vybavení
+        const u = Math.abs(Math.sin(i * 12.9898) * 43758.5) % 1, v = Math.abs(Math.sin(i * 78.233) * 9631.7) % 1, out = 6.5 + v * 9;
+        const x = i % 4 === 0 ? edge[0] - out : i % 4 === 1 ? edge[1] + out : edge[0] - 6 + u * (edge[1] - edge[0] + 12);
+        const z = i % 4 === 2 ? edge[2] - out : i % 4 === 3 ? edge[3] + out : edge[2] - 6 + u * (edge[3] - edge[2] + 12);
+        at2.push([x, z, 7 + v * 6 + u * 2, u * 6]);
+      }
+      const kelp = new T.InstancedMesh(H9.shapes.kelp(T), kelpMat, at2.length);
+      at2.forEach(([x, z, size, turn], i) => {
+        tmp.position.set(x, -1.3 + bump(x, z), z); tmp.rotation.set(0, turn, 0); tmp.scale.set(size * 0.16, size, size * 0.16); tmp.updateMatrix();
+        kelp.setMatrixAt(i, tmp.matrix);
+        kelp.setColorAt(i, new T.Color([0x3f8f6a, 0x5a9a4a, 0x2f7f7a][i % 3]));
+      });
+      kelp.frustumCulled = false;
+      scene.add(kelp);
+    }
+
     // ---------- paprsky světla, plankton ----------
     const rayMat = new T.ShaderMaterial({
       transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { uT: time },
       vertexShader: 'varying vec2 vUv; varying float vS; void main(){ vUv=uv; vS=modelMatrix[3].x; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: `varying vec2 vUv; varying float vS; uniform float uT;
-        void main(){ float a = sin(vUv.x*3.1416)*smoothstep(0.,.8,vUv.y)*(.6+.4*sin(uT*.5+vS));
+        void main(){ float a = sin(vUv.x*3.1416)*smoothstep(0.,.7,vUv.y)*smoothstep(1.,.62,vUv.y)*1.25*(.6+.4*sin(uT*.5+vS));   // oba konce do ztracena
         gl_FragColor = vec4(.3,.8,1., a*.075); }`,
     });
     for (let i = 0; i < 16; i++) {
@@ -1127,13 +1226,7 @@
     scene.add(plankton);
 
     // ---------- ryby ----------
-    const fishGeo = new T.SphereGeometry(0.5, 10, 7);
-    fishGeo.scale(1.5, 0.75, 0.3);
-    {
-      const p = fishGeo.attributes.position; // ocas: zadní část se zúží a rozšíří do ploutve
-      for (let i = 0; i < p.count; i++) if (p.getX(i) < -0.45) { p.setY(i, p.getY(i) * 2.1 + Math.sign(p.getY(i)) * 0.12); p.setX(i, p.getX(i) - 0.2); }
-      fishGeo.computeVertexNormals();
-    }
+    const fishGeo = H9.shapes.fish(T);
     const fish = [];
     const tank = P(4, 3.5);
     for (let i = 0; i < 150; i++) {
@@ -1145,7 +1238,7 @@
           ? { st: 1, cx: 0, cz: wz(14), r: 2 + rnd() * 3.3, y: 4.35 + rnd() * 0.6, s: 0.24, v: 0.25 + rnd() * 0.25, a: rnd() * 7 }
           : { cx: 0, cz: 0, r: 39 + (school % 5) * 4 + rnd() * 2.5, y: 2 + (school % 4) * 2.6 + rnd() * 1.8, s: 0.35 + rnd() * 0.4, v: (school % 2 ? 1 : -1) * 0.045, a: school * 1.3 + rnd() * 0.22 });
     }
-    const fishMesh = new T.InstancedMesh(fishGeo, new T.MeshLambertMaterial({ emissive: 0x335566, emissiveIntensity: 0.8 }), fish.length);
+    const fishMesh = new T.InstancedMesh(fishGeo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, emissive: 0x1d3a4a, emissiveIntensity: 0.8 }), fish.length);
     fish.forEach((f, i) => fishMesh.setColorAt(i, new T.Color([0xffb45c, 0x5de8ff, 0xff8fb3, 0xfff07a, 0xb58cff][Math.floor(i / 9) % 5])));
     fishMesh.frustumCulled = false;
     scene.add(fishMesh);
@@ -1357,7 +1450,7 @@
         const t = time.value;
         power += ((world.blackout ? 0.04 : 1) - power) * Math.min(1, dt * 5);
         M.glow.color.setScalar(power);
-        hemi.intensity = (0.62 + 0.3 * power) * bright;                 // 0.62 = výpadek proudu, ať není větší tma než dřív
+        hemi.intensity = (0.7 + 0.22 * power) * bright;                 // 0.7 = výpadek proudu, ať není větší tma než dřív (skla už nesvítí)
         sun.intensity = 0.15 + 0.2 * power;
         turbine.rotation.y += dt * (0.3 + power * 2.2);
         holo.rotation.y = t * 0.5;
@@ -1378,6 +1471,7 @@
           beacon.userData.ring.scale.set(r, r, r);
           beacon.userData.ring.position.y = 0.05;
         }
+        deep.position.copy(cam);
         plankton.position.y = Math.sin(t * 0.15) * 0.8;
         plankton.position.x = Math.sin(t * 0.1) * 0.8;
 

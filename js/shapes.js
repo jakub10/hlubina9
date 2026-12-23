@@ -145,6 +145,74 @@
       geo.computeVertexNormals();
       return geo;
     },
+    // Ryba délky asi 1,5 (hlava k +x): štíhlé tělo se světlým břichem, vidlicový ocas, ploutve a oči. Barvu dává instance.
+    fish(T) {
+      const body = new T.SphereGeometry(0.5, 12, 8), p = body.attributes.position;
+      const col = (geo, fn) => {
+        const q = geo.attributes.position, c = new Float32Array(q.count * 3);
+        for (let i = 0; i < q.count; i++) c.fill(fn(q.getX(i), q.getY(i), q.getZ(i)), i * 3, i * 3 + 3);
+        geo.setAttribute('color', new T.BufferAttribute(c, 3));
+        geo.deleteAttribute('uv');
+        return geo.index ? geo.toNonIndexed() : geo;
+      };
+      for (let i = 0; i < p.count; i++) {                    // vepředu oblá, dozadu se zužuje k ocasu
+        const x = p.getX(i) * 2, thin = x < 0 ? 1 - 0.62 * x * x : 1 - 0.12 * x;
+        p.setXYZ(i, x * 0.68, p.getY(i) * 0.62 * thin, p.getZ(i) * 0.3 * thin);
+      }
+      body.computeVertexNormals();
+      // Ploutve jsou ploché trojúhelníky [x, y, z]
+      const fin = (...t) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(t.flat(), 3)); g.computeVertexNormals(); g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(t.length * 2), 2)); return g; };
+      const fins = fin([-0.6, 0.02, 0], [-1.0, 0.3, 0], [-0.84, 0, 0], [-0.6, -0.02, 0], [-0.84, 0, 0], [-1.0, -0.3, 0],   // ocas
+        [0.18, 0.27, 0], [-0.12, 0.46, 0], [-0.34, 0.2, 0], [0.05, -0.27, 0], [-0.3, -0.2, 0], [-0.2, -0.4, 0],            // hřbet a břicho
+        [0.2, -0.04, 0.13], [-0.05, -0.12, 0.3], [0.02, 0.02, 0.15], [0.2, -0.04, -0.13], [0.02, 0.02, -0.15], [-0.05, -0.12, -0.3]);
+      const eyes = [-1, 1].flatMap((s) => [[0.075, 1.6, 0.112], [0.045, 0.02, 0.15]].map(([r, shade, z]) => {
+        const e = new T.OctahedronGeometry(r, 1);
+        e.translate(0.44, 0.06, s * z);
+        return col(e, () => shade);
+      }));
+      const geo = H9.merge([col(body, (x, y) => (y < -0.06 ? 1.35 : 0.85 + Math.sin(x * 16) * 0.16)), col(fins, () => 0.7), ...eyes]);
+      return geo;
+    },
+    // Pozadí moře (koule o poloměru 100) a na ní dvě řady skal na obzoru. aRow = co to je (0 voda, 1 vzdálené, 2 bližší skály)
+    horizon(T) {
+      const v = [], row = [], R = 100, N = 220;
+      const on = (a, h) => { const c = Math.sqrt(1 - h * h) * R; return [Math.cos(a) * c, h * R, Math.sin(a) * c]; };
+      const quad = (kind, a, b, lo, hi, hi2 = hi) => { v.push(...on(a, lo), ...on(b, lo), ...on(b, hi2), ...on(a, lo), ...on(b, hi2), ...on(a, hi)); row.push(kind, kind, kind, kind, kind, kind); };
+      const steps = [-1, -0.6, -0.32, -0.15, -0.05, 0.02, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.92, 1];
+      for (let i = 0; i < 24; i++) for (let k = 1; k < steps.length; k++) quad(0, i / 24 * Math.PI * 2, (i + 1) / 24 * Math.PI * 2, steps[k - 1], steps[k]);
+      const ridge = [null,
+        (a) => 0.105 + 0.05 * Math.sin(a * 5 + 1) + 0.03 * Math.sin(a * 13 + 2.3) + 0.011 * Math.sin(a * 37) + 0.005 * Math.sin(a * 83),
+        (a) => 0.03 + 0.05 * Math.sin(a * 4 + 4) + 0.03 * Math.sin(a * 11) + 0.014 * Math.sin(a * 29 + 1) + 0.006 * Math.sin(a * 71)];
+      for (const kind of [1, 2]) for (let i = 0; i < N; i++) {
+        const a = i / N * Math.PI * 2, b = (i + 1) / N * Math.PI * 2;
+        quad(kind, a, b, -0.31, -0.1);
+        quad(kind, a, b, -0.1, ridge[kind](a), ridge[kind](b));
+      }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+      geo.setAttribute('aRow', new T.Float32BufferAttribute(row, 1));
+      return geo;
+    },
+    // Chaluha výšky 1: tenký stonek a střídavé dlouhé listy zahnuté nahoru. Barva od dna ke špičce světlá.
+    kelp(T) {
+      const v = [], c = [], n = 24, stem = (t) => [Math.sin(t * 5) * 0.12, t, Math.cos(t * 4) * 0.12 - 0.12];
+      const tri = (...pts) => pts.forEach((q) => { v.push(...q); c.push(...[0.25, 0.32, 0.3].map((k) => k + q[1] * 0.85)); });
+      for (let i = 0; i < 9; i++) {
+        const a = stem(i / 9), b = stem((i + 1) / 9), w = 0.035 * (1 - i / 12);
+        tri([a[0] - w, a[1], a[2]], [a[0] + w, a[1], a[2]], [b[0], b[1], b[2]]);
+      }
+      for (let i = 1; i < n; i++) {
+        const t = i / n, s = stem(t), ang = i * 2.4, len = 0.8 * (1.1 - t * 0.55), X = Math.cos(ang), Z = Math.sin(ang), w = 0.011;
+        const at = (k, up) => [s[0] + X * len * k, s[1] + up, s[2] + Z * len * k];
+        const a1 = at(0.3, 0.03 + w), a2 = at(0.34, 0.022 - w), b1 = at(0.66, 0.075 + w * 0.8), b2 = at(0.72, 0.06 - w * 0.8), tip = at(1, 0.13);
+        tri(s, a1, a2); tri(a1, b1, a2); tri(a2, b1, b2); tri(b1, tip, b2);
+      }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+      geo.setAttribute('color', new T.Float32BufferAttribute(c, 3));
+      geo.computeVertexNormals();
+      return geo;
+    },
     // Medúza: zvonec s vlnitým okrajem a zvlněná chapadla různé délky. R = poloměr zvonce
     jelly(T, R, n = 8, seed = 5) {
       const r = shapes.random(seed), bell = new T.SphereGeometry(R, 32, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), p = bell.attributes.position;
