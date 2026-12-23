@@ -1747,11 +1747,13 @@
   }
   function placeCamera() {
     if (!$('wardrobe').hidden && own) {
-      // Šatník: kamera se dívá na vlastního robota zepředu
-      const wide = innerWidth > innerHeight, r = wide ? 3.4 : 5.2, side = wide ? 0.9 : 0;
+      // Šatník: kamera se dívá na vlastního robota zepředu. Na šířku stojí uprostřed místa, které zbylo vedle karty
+      const wide = innerWidth > innerHeight, r = wide ? 3.4 : 5.2;
+      const card = wide ? $('wardrobe').firstElementChild.getBoundingClientRect().left / innerWidth : 1;
+      const side = wide ? r * (1 - card) * Math.tan(camera.fov * Math.PI / 360) * camera.aspect : 0;
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
       camera.position.set(me.x + fx * r, me.y + 1.6, me.z + fz * r);
-      camera.lookAt(me.x - fz * side, me.y + (wide ? 1.15 : 0.2), me.z + fx * side);
+      camera.lookAt(me.x + fz * side, me.y + (wide ? 1.15 : 0.2), me.z - fx * side);
       return;
     }
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
@@ -2268,7 +2270,7 @@
     // Ladění a testy: jen s #debug v adrese
     if (/[#&]debug\b/.test(location.hash)) {
       H9.debug = {
-        me, ents, bodies, act, leave, scene, renderer, world, cut, composer, bloom, get quality() { return qLevel; }, get sea() { return sea; }, get haul() { return haul; },
+        me, ents, bodies, act, leave, scene, camera, renderer, world, cut, composer, bloom, get quality() { return qLevel; }, get sea() { return sea; }, get haul() { return haul; },
         get S() { return S; }, get F() { return F; }, get room() { return session && session.room; }, get session() { return session; }, get replay() { return rpData && { data: rpData, view: rp }; },
         frame: (ms = 33) => frame(last + ms, true),
         look(y, p) { yaw = y; pitch = p; },

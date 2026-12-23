@@ -31,9 +31,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px 
 #menu { place-items: center start; padding-left: clamp(16px, 7vw, 120px); background: linear-gradient(90deg, rgba(1, 16, 28, .88), rgba(1, 16, 28, .35) 55%, transparent); }
 .menu-card { max-width: 500px; }
 .eyebrow { color: var(--cyan); font-size: 14px; }
-h1 { font-size: clamp(54px, 9vw, 104px); line-height: 1; font-weight: 800; letter-spacing: -.03em; margin: 8px 0 18px; text-shadow: 0 0 46px rgba(79, 227, 255, .45); }
+h1 { font-size: clamp(54px, 6.4vw, 88px); white-space: nowrap; line-height: 1; font-weight: 800; letter-spacing: -.03em; margin: 6px 0 12px; text-shadow: 0 0 46px rgba(79, 227, 255, .45); }
 h1 span { color: var(--gold); text-shadow: 0 0 46px rgba(255, 201, 77, .7); }
-.lead { font-size: 18px; color: #cbeaf3; margin-bottom: 22px; }
+.lead { font-size: 18px; color: #cbeaf3; margin-bottom: 16px; }
 .choice { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .choice button { padding: 9px 15px; border-radius: 10px; border: 1px solid var(--line); background: rgba(4, 27, 42, .6); }
 .choice .on { border-color: var(--gold); color: var(--gold); }
@@ -50,7 +50,7 @@ input[type=checkbox] { padding: 0; }
 #code { width: 100px; flex: 1; text-transform: uppercase; text-align: center; }
 #menumsg { min-height: 24px; margin-top: 8px; color: var(--gold); font-weight: 600; }
 .note { font-size: 12px; color: var(--dim); }
-.check { display: flex; gap: 8px; margin: 12px 0; color: var(--dim); font-size: 14px; }
+.check { display: flex; gap: 8px; margin: 7px 0; color: var(--dim); font-size: 14px; }
 a { color: var(--cyan); }
 #cloudbar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 #cloudbar .btn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -268,7 +268,7 @@ body.doc { height: auto; min-height: 100%; overflow: auto; user-select: text; }
 }
 @media (prefers-reduced-motion: reduce) { #vignette.danger { animation: none; } }
 /* Otevřené okno schová panely přípravny, ať je vidět robot */
-body:has(.side:not([hidden])) #lobby, body:has(#settings:not([hidden])) #lobby { visibility: hidden; }
+body:has(.side:not([hidden])) #lobby, body:has(.side:not([hidden])) #play, body:has(#settings:not([hidden])) #lobby { visibility: hidden; }
 @media (max-width: 900px) and (orientation: landscape) {
   .side { width: 54vw; padding: 8px; }
 }
@@ -313,21 +313,21 @@ h2 .ic { margin-right: 8px; color: var(--gold); }
 
 /* Oznámení: karty se vysunou shora, nad sebou nejvýš tři */
 #toasts { position: fixed; z-index: 20; left: 50%; top: 128px; transform: translateX(-50%); display: grid; gap: 8px; width: min(440px, 92vw); pointer-events: none; }
-.note { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 16px 12px 10px; border-radius: 14px; overflow: hidden;
+#toasts .note { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 16px 12px 10px; border-radius: 14px; overflow: hidden;
   background: linear-gradient(135deg, rgba(6, 40, 60, .96), rgba(3, 24, 38, .96)); border: 1px solid rgba(79, 227, 255, .35);
   box-shadow: 0 12px 34px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .06); --c: var(--cyan);
   opacity: 0; transform: translateY(-14px) scale(.97); transition: opacity .3s, transform .35s cubic-bezier(.2, 1.4, .4, 1); }
-.note.on { opacity: 1; transform: none; }
-.note .badge { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 11px; color: var(--c);
+#toasts .note.on { opacity: 1; transform: none; }
+#toasts .note .badge { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 11px; color: var(--c);
   background: color-mix(in srgb, var(--c) 18%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--c) 35%, transparent); }
-.note .badge .ic { width: 22px; height: 22px; }
-.note .txt { font-weight: 600; font-size: 15px; line-height: 1.35; color: #f4fdff; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
-.note .life { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--c); opacity: .7; transform-origin: left; }
-.note.on .life { animation: life 3.6s linear forwards; }
+#toasts .note .badge .ic { width: 22px; height: 22px; }
+#toasts .note .txt { font-weight: 600; font-size: 15px; line-height: 1.35; color: #f4fdff; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+#toasts .note .life { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--c); opacity: .7; transform-origin: left; }
+#toasts .note.on .life { animation: life 3.6s linear forwards; }
 @keyframes life { to { transform: scaleX(0); } }
-.note.good { --c: var(--green); border-color: rgba(141, 255, 176, .4); }
-.note.bad { --c: var(--red); border-color: rgba(255, 107, 92, .45); }
-.note.gold { --c: var(--gold); border-color: rgba(255, 201, 77, .5); background: linear-gradient(135deg, rgba(62, 46, 8, .96), rgba(24, 20, 6, .96)); }
+#toasts .note.good { --c: var(--green); border-color: rgba(141, 255, 176, .4); }
+#toasts .note.bad { --c: var(--red); border-color: rgba(255, 107, 92, .45); }
+#toasts .note.gold { --c: var(--gold); border-color: rgba(255, 201, 77, .5); background: linear-gradient(135deg, rgba(62, 46, 8, .96), rgba(24, 20, 6, .96)); }
 
 /* Nápověda dole: klávesa + ikona + text */
 #prompt { position: absolute; left: 50%; bottom: 17%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: 92vw;
@@ -474,7 +474,7 @@ input:focus, select:focus { outline: none; border-color: var(--cyan); box-shadow
 .set:nth-child(odd) { background: rgba(126, 220, 255, .04); }
 #roomcode { background: linear-gradient(135deg, rgba(255, 201, 77, .16), rgba(255, 158, 61, .08)); border: 1px solid rgba(255, 201, 77, .3); }
 #count { letter-spacing: .02em; }
-@media (prefers-reduced-motion: reduce) { .screen:not([hidden]) > .card, .note { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .screen:not([hidden]) > .card, #toasts .note { animation: none; transition: none; } }
 
 #role { justify-self: start; }
 #podui { top: auto; bottom: calc(17% + 58px); }
@@ -798,6 +798,21 @@ body.cut :is(#hud, #play, #meeting, #end, #toasts, #vignette) { visibility: hidd
   .screen > .card h2 { font-size: 20px; }
   #map > .card.wide, #meeting > .card.wide { --w: 100%; }
   #mapcanvas { width: auto; max-width: 100%; max-height: calc(100vh - 128px); max-height: calc(100dvh - 128px); }
+  /* Minihry: Zavřít je v rohu a obsah se řídí výškou obrazovky, aby se při hraní nemuselo nic posouvat */
+  #task > .card { --w: min(620px, 100%); padding: 12px 38px 10px; }
+  #task > .card > .btn { position: absolute; top: 8px; right: 12px; margin: 0; padding: 7px 14px; font-size: 13px; }
+  #task > .card h2 { margin: 0 92px 2px; font-size: 18px; }
+  #task-help { margin: 0 86px 6px; font-size: 13px; line-height: 1.3; }
+  #task .mg-canvas { width: auto; max-height: calc(100vh - 116px); max-height: calc(100dvh - 116px); }
+  #task .mg-canvas:has(~ .mg-slider) { max-height: calc(100vh - 178px); max-height: calc(100dvh - 178px); }
+  #task .mg-slider { margin: 2px 0; }
+  #task .mg-bar { margin: 4px 0; }
+  #task .mg-grid { margin: 4px 0; gap: 8px; }
+  #task .mg-grid.four { gap: 2px; }
+  #task .mg-info { margin: 4px; }
+  #task .btn.big { padding: 12px 26px; }
+  #task-body:has(.mg-pot.wide) { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 18px; }   /* vzorek vlevo, odpovědi vpravo */
+  #task-body:has(.mg-pot.wide) .mg-info { grid-column: 1 / -1; }
   #replay > .card.wide { --w: 100%; }
   #rpcanvas { width: auto; max-width: 100%; max-height: calc(100vh - 118px); max-height: calc(100dvh - 118px); }
   #rp-now, #rp-list, #rp-close span { display: none; }
