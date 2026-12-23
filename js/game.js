@@ -25,7 +25,7 @@
   let T, scene, camera, renderer, composer, bloom, smooth, warm, world, cut, torch, marker, pearl, trail;
   const itemMesh = {};        // Jiskrová bitva: nástroje na zemi, jeden InstancedMesh na druh
   // Stupně kvality: [rozlišení, záře]. Hra sama sestoupí, když nestíhá.
-  const QUALITY = [[1.25, true], [1, true], [0.85, true], [0.8, false], [0.6, false], [0.45, false]];
+  const QUALITY = [[1.25, true], [1, true], [0.85, true], [0.85, false], [0.65, false], [0.5, false]];
   let qLevel = 1, qTime = 0, qFrames = 0, qGood = 0, qBad = 0, qWait = 5, qLock = false, fancy = true;
 
   let session = null;            // { room (jen hostitel), online, send, kick, close }
@@ -1903,7 +1903,8 @@
     if (S && force !== true && starving()) return;   // force: měření kreslí bez přestávky
     const show = cut.on ? cut : stage;
     composer.passes[0].scene = show.scene; composer.passes[0].camera = show.camera;
-    if (QUALITY[qLevel][1]) composer.render(); else renderer.render(show.scene, show.camera);
+    bloom.enabled = QUALITY[qLevel][1];
+    composer.render();                                       // i bez záře: hrany vyhladí poslední průchod (viz antialias)
   }
   let last = 0, stage = null;     // stage = co se kreslí běžně (scéna hry a její kamera)
 
@@ -2136,9 +2137,7 @@
   // Připraví programy pro grafiku už při načítání. Jinak se skládají až ve chvíli, kdy se věc poprvé
   // objeví, a přípravna i začátek kola se zaseknou. Vzoroví roboti zůstanou v paměti, aby se
   // programy nezahodily. compileAsync nechá prohlížeč skládat programy na pozadí (i víc najednou),
-  // takže stránka mezitím nestojí a dokončí se zbytek načítání. Nejdřív se připraví programy pro
-  // kvalitu, se kterou hra začne (se září, nebo bez ní), druhé až po spuštění po malých dávkách:
-  // hodí se, jen když adaptQuality záři vypne nebo zapne. ready = hotovo, nejpozději po 20 s.
+  // takže stránka mezitím nestojí a dokončí se zbytek načítání. ready = hotovo, nejpozději po 20 s.
   function warmUp() {
     const samples = [[0, 0], [1, 2], [2, 8], [0, 10]].map(([pattern, hat]) => H9.makeRobot(T, { ...look, pattern, hat }));
     const group = new T.Group();
@@ -2151,36 +2150,20 @@
       renderer.setRenderTarget(null);
       return done;
     };
-    const glow = store.get('quality') !== false;            // stejně jako setFancy: pěkná grafika začíná se září
-    const jobs = [build(glow ? composer.renderTarget1 : null, parts)];
-    if (glow) {
-      // Průchody záře a vyhlazení nejsou ve scéně: připraví se na pomocných scénách se stejnými materiály.
-      // OutputPass si nastavení doplní až při prvním kreslení, proto se nastaví stejně jako v něm.
-      const quad = new T.PlaneGeometry(2, 2);
-      const holder = (mats) => { const h = new T.Scene(); mats.forEach((m) => h.add(new T.Mesh(quad, m))); return h; };
-      const out = composer.passes.find((p) => p.material && p.material.name === 'OutputShader');
-      out.material.defines = {};
-      if (T.ColorManagement.getTransfer(renderer.outputColorSpace) === T.SRGBTransfer) out.material.defines.SRGB_TRANSFER = '';
-      if (renderer.toneMapping === T.ACESFilmicToneMapping) out.material.defines.ACES_FILMIC_TONE_MAPPING = '';
-      out.material.needsUpdate = true;
-      jobs.push(build(composer.renderTarget1, [[holder([bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial, out.material]), undefined]]));
-      jobs.push(build(null, [[holder([smooth.material]), undefined]]));   // vyhlazení kreslí rovnou na obrazovku
-    }
+    // Obraz jde vždycky přes composer (se září i bez ní), takže programy stačí jedny
+    const jobs = [build(composer.renderTarget1, parts)];
+    // Průchody záře a vyhlazení nejsou ve scéně: připraví se na pomocných scénách se stejnými materiály.
+    // OutputPass si nastavení doplní až při prvním kreslení, proto se nastaví stejně jako v něm.
+    const quad = new T.PlaneGeometry(2, 2);
+    const holder = (mats) => { const h = new T.Scene(); mats.forEach((m) => h.add(new T.Mesh(quad, m))); return h; };
+    const out = composer.passes.find((p) => p.material && p.material.name === 'OutputShader');
+    out.material.defines = {};
+    if (T.ColorManagement.getTransfer(renderer.outputColorSpace) === T.SRGBTransfer) out.material.defines.SRGB_TRANSFER = '';
+    if (renderer.toneMapping === T.ACESFilmicToneMapping) out.material.defines.ACES_FILMIC_TONE_MAPPING = '';
+    out.material.needsUpdate = true;
+    jobs.push(build(composer.renderTarget1, [[holder([bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial, out.material]), undefined]]));
+    jobs.push(build(null, [[holder([smooth.material]), undefined]]));   // vyhlazení kreslí rovnou na obrazovku
     const first = Promise.all(jobs);
-    // Druhá sada po jednom materiálu (každý jen jednou), ať se menu nikdy nezasekne na dlouho
-    const later = [], seen = new Set();
-    for (const [root, lights] of parts) root.traverse((o) => {
-      const key = o.material && !Array.isArray(o.material) && o.material.uuid + (o.isInstancedMesh ? 'i' : '');
-      if (!key || seen.has(key)) return;
-      seen.add(key);
-      later.push([o, lights === null ? cut.camera : camera, lights === null ? cut.scene : lights]);
-    });
-    const other = glow ? null : composer.renderTarget1;
-    first.then(() => later.forEach(([o, cam, lights], i) => setTimeout(() => {
-      renderer.setRenderTarget(other);
-      renderer.compile(o, cam, lights);
-      renderer.setRenderTarget(null);
-    }, 3000 + i * 25)));
     const ready = Promise.race([first, new Promise((ok) => setTimeout(ok, 20000))]);
     return { samples, ready };
   }
@@ -2205,7 +2188,9 @@
   H9.start = function (THREE, X) {
     T = THREE;
     H9.merge = X.mergeGeometries;
-    renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
+    // antialias: false = hrany nevyhlazuje grafická karta, ale až poslední průchod (FXAA). Na Intel HD je snímek bez záře
+    // skoro o čtvrtinu rychlejší a se září taky ušetří, protože se vyhlazovalo zbytečně dvakrát.
+    renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' });
     // Kontrola programů grafiky brzdí načítání, hodí se jen při ladění
     renderer.debug.checkShaderErrors = /[#&]shadery\b/.test(location.hash);
     renderer.toneMapping = T.ACESFilmicToneMapping;

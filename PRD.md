@@ -192,6 +192,9 @@ Rozsahy a výchozí hodnoty jsou jen v `js/config.js`.
 - **Pozorovací moduly:** v Doku ponorky a v Tlakové komoře. Hráč vypluje ven a 25 s (kyslík) může
   fotit zvířata bez okna. Robot mezitím stojí u modulu a může být zhasnut. Pak 30 s doplňování.
 - **Tvary místností:** zkosené rohy, výklenky a tvar L.
+- **Cesta k úkolu:** klepnutím na úkol v seznamu (na počítači i klávesou T: nejbližší, další, … a nakonec vypnout) se zapne zlatá šipka
+  se vzdáleností a světýlka na podlaze. Druhé klepnutí ji vypne, hotový úkol taky. Při sabotáži vede šipka k opravě (červená),
+  při rušení signálu se cesta k úkolům neukazuje. Sabotér ji nemá.
 - **Menu v kole:** pokračovat, moje role, zvuk, odejít (s otázkou, hostitel vidí, že hra skončí všem). Hra mezitím běží dál.
   Klepnutím na název role se její popis ukáže znovu.
 - **Mobil:** klávesy se neukazují, dlouhý seznam úkolů se posouvá a nezakrývá joystick (na malém telefonu na šířku je joystick menší). Akční tlačítka jsou výš, dole vpravo je plocha na otáčení pohledu.

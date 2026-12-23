@@ -147,7 +147,7 @@
     },
     // Ryba délky asi 1,5 (hlava k +x): štíhlé tělo se světlým břichem, vidlicový ocas, ploutve a oči. Barvu dává instance.
     fish(T) {
-      const body = new T.SphereGeometry(0.5, 12, 8), p = body.attributes.position;
+      const body = new T.SphereGeometry(0.5, 9, 6), p = body.attributes.position;
       const col = (geo, fn) => {
         const q = geo.attributes.position, c = new Float32Array(q.count * 3);
         for (let i = 0; i < q.count; i++) c.fill(fn(q.getX(i), q.getY(i), q.getZ(i)), i * 3, i * 3 + 3);
@@ -166,7 +166,7 @@
         [0.18, 0.27, 0], [-0.12, 0.46, 0], [-0.34, 0.2, 0], [0.05, -0.27, 0], [-0.3, -0.2, 0], [-0.2, -0.4, 0],            // hřbet a břicho
         [0.2, -0.04, 0.13], [-0.05, -0.12, 0.3], [0.02, 0.02, 0.15], [0.2, -0.04, -0.13], [0.02, 0.02, -0.15], [-0.05, -0.12, -0.3]);
       const eyes = [-1, 1].flatMap((s) => [[0.075, 1.6, 0.112], [0.045, 0.02, 0.15]].map(([r, shade, z]) => {
-        const e = new T.OctahedronGeometry(r, 1);
+        const e = new T.OctahedronGeometry(r, 0);
         e.translate(0.44, 0.06, s * z);
         return col(e, () => shade);
       }));

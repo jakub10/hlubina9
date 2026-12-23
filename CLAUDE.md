@@ -158,8 +158,11 @@ zasáhnout úkol, průlez, modul ani průchod. Podlaha, zdi i mapa se podle něj
 dávej jen na plné stěny: venkovní stěna je plná jen tam, kde je souřadnice dělitelná 4, jinde je okno.
 Každý předmět, do kterého by se dalo vejít, potřebuje překážku `solid`/`round` na konci `data.js`.
 Pulty úkolů a oprav: `CONSOLES` ve `world.js`, každý podle `id` jinak (nový úkol = nová funkce tam).
+Obrazovku na stěnu přidá `screen(…, druh)`: `bars`, `waves`, `sonar`, `log`, `floor` (kreslí je program v `M.screen`, jedna = jeden díl).
 Při sabotáži ukazuje cestu k opravě `drawGuide` v `game.js` (šipka nahoře), `world.setTrail` (šipky na podlaze
 po cestě z `d.findPath`) a `world.setBeacon` (šipka přes zdi). Rostliny: `plant` a `potted` ve `world.js`.
+Stejná šipka (zlatá, bez `setBeacon`) vede k úkolu, který si hráč vybral klepnutím v seznamu nebo klávesou T (`goal`, `setGoal`, `nextGoal`).
+Sabotáž má vždy přednost a při rušení signálu se cesta k úkolu neukáže (`myTasks()` je prázdné).
 Mapu kreslí `drawMap` v `game.js` podle `d.edges` (stěna, okno, sklo, zábradlí, průchod).
 
 **Průlezy:** `HATCHES` mají `net` (síť). Sabotér vleze dovnitř (`hatch`), přeleze jen ve své síti
@@ -221,7 +224,11 @@ node tests/run.js
   spojené díly), levné materiály a nejvýš 4 bodová světla. Nejdražší je záře (bloom).
   Před změnou grafiky i po ní spusť `node tools/vykon.js` (a totéž na záloze, střídavě, protože jiné
   programy a karty Chromu měření zkreslí). Jak je to udělané:
-  - hrany se při záři vyhlazují až nakonec (FXAA), ne přes `samples` (na Intel HD stálo 15 ms na snímek),
+  - hrany se vyhlazují až nakonec (FXAA), ne přes `samples` ani `antialias` plátna (na Intel HD stály 15 ms a 5 ms na snímek).
+    Obraz proto jde vždy přes `composer`, bez záře se jen vypne `bloom.enabled`. Barvy jsou díky tomu ve všech kvalitách stejné,
+  - vyzkoušeno a zahozeno (nic neušetřilo): dělení InstancedMeshů podle místa kvůli zahození dílů za kamerou (každé kreslení navíc
+    stojí víc než ušetřené trojúhelníky) a přeskakování světel, která na místo nedosvítí. Při měření střídej pořadí verzí,
+    poslední vychází kvůli zahřátí notebooku pomalejší,
   - stěny a podlahy se nejdřív kreslí jen do hloubky (`depthOnly` ve `flush()`),
   - díly se stejným materiálem spojuje `H9.mergeByMat` (`world.js`), díl s vlastním pohybem označ `userData.wave`,
   - materiály robotů se stejným vzhledem jsou společné (`sharedMat`), **neměň je a neuvolňuj**,
@@ -240,13 +247,18 @@ node tests/run.js
   - Stěny, stropy a podlahy jsou jeden obrázek 2048 × 2048 z `textures.js` (`station`, po čtyřech dlaždicích).
     Dlaždici vybírá `aTile` podle místa ve `flush()`. Nekresli na ně mříže ani poklopy, pletly by se s průlezy.
   - Trubky, rámy a pulty (`metal`, `paint`) mají škrábance a rez ze společného vzoru `wear` (funkce `worn` ve `world.js`).
+  - Svítící a skleněné díly (`glow`, `alive`, `glass`) mají objem z `volume()` ve `world.js`: oblé tvary jsou uprostřed jasné
+    a ke kraji tmavší, rovné plochy se nemění. Rovné sklo (`box` + `glass`) si `add()` samo změní na `pane` (zpříma čiré, zešikma se leskne).
+  - Moře v dálce je koule `deep` (`shapes.horizon`: barva vody a dvě řady skal), barvy se počítají jen ve vrcholech. Mění se s barvou mlhy.
+    Chaluhy (`shapes.kelp`) a ryby (`shapes.fish`) jsou jedno kreslení na druh. Místa chaluh nejsou z `rnd()`, aby se neposunulo další vybavení.
+  - Jméno robota (`textSprite`) se kreslí až po sklech (`renderOrder` 5,5), ale před inkoustem (6). Kdyby bylo až po něm, prosvítalo by mrakem.
   - Tvary z přírody (`shapes.js`) nesmí být pravidelné. Listu dává ohyb a zoubky až shader podle místa, takže je každý jiný
     a pořád je to jedno kreslení. Korály na mořském dně mají jednodušší tvar (`…far`).
   - `cyl`, `ball` a `ring` si `add()` podle velikosti sám přepne na hladké (`cylBig`…). Malé kusy nech jednoduché, jsou jich stovky.
   - Robot: tělo je `hexLathe` (šestihran s oblými hranami), odřený lak dělá `scuffed`, noha má barvy dílů uložené ve tvaru.
     Po změně zkontroluj všechny ozdoby, ducha i zhaslého robota.
   - Stejnou stanici používá i studio seriálu (`serial/studio.html`). Nový skript pro `world.js` přidej i tam.
-  - Při výpadku proudu nesmí být větší tma než dřív, jinak má sabotér výhodu.
+  - Při výpadku proudu nesmí být roboti hůř vidět než dřív, jinak má sabotér výhodu.
 - **Texty a názvy místností:** název místnosti nikdy nepiš do textu napevno, na vlastní mapě je jiný. Poplach skládá `sabotageText(typ)`,
   místnost opravy vrací `fixRoom(typ)` (oboje `sim.js`).
 - **Dotyk:** klávesy se na dotykové obrazovce neukazují: v `game.js` podle `touch()`, v `index.html` třídou `pc`.
@@ -255,6 +267,10 @@ node tests/run.js
   Porada zakrývá celý HUD, proto má v záhlaví vlastní tlačítko Menu (`meet-menu`), na mobilu není Esc.
   Na nízké obrazovce (výška do 500 px, mobil na šířku) mají okna místo velkého rámu z obrázků jen kovový trup s nýty
   (konec `style.css`), jinak by mapa, porada i minihry byly drobné.
+  Minihry a mapa tam mají Zavřít v rohu, aby se vše vešlo bez posouvání. Nová minihra se musí vejít i na 568 × 320.
+  Na výšku má mapa patra pod sebou. Velikost písma na mapě počítá `mapText`, ať má na obrazovce asi 11 px.
+- **Třída `note`** patří jen upozorněním v textu (menu, Mapy, editor). Vyskakovací oznámení mají styl `#toasts .note`, jinak by upozornění
+  nebyla vidět (byla tak schovaná i věta „Hraj jen s lidmi, které znáš“).
 - **Načítání:** modul na konci `index.html` po 20 s nebo při chybě přepne tlačítko `solo` na „zkusit znovu“ (`location.reload`).
   Když 3D doběhne později, `onclick` smaže a spustí hru. Po úpravě modulu spusť `node tools/vercel-config.js` (otisk skriptu v CSP).
 - **Barvy jmen:** jméno robota na tmavém pozadí barvi přes `textHex()` v `game.js` (tmavé barvy jako Půlnoční zesvětlí).
