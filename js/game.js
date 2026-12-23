@@ -709,7 +709,7 @@
     c.width = w; c.height = h;
     rp.base = document.createElement('canvas');
     rp.base.width = w; rp.base.height = h;
-    paintStation(rp.base.getContext('2d'), w, h, 0, rp.at);
+    paintStation(rp.base.getContext('2d'), w, h, 0, rp.at, mapText(c, w));
     rp.painted = -1;
   }
   function rpPlayButton() {
@@ -1257,8 +1257,8 @@
   }
   // Společný podklad mapy stanice (mapa v kole i přehrání kola): pozadí, patra, podlahy, stěny, výtah a názvy místností.
   // at(L) = levý horní roh patra L na plátně (nadpis patra je 30 px nad ním), P(bod) = kde je bod stanice na plátně.
-  // under(L, P) kreslí značky pod názvy místností, over(L, P) nad ně.
-  function paintStation(g, w, h, t, at, under, over) {
+  // under(L, P) kreslí značky pod názvy místností, over(L, P) nad ně. size = písmo názvů na plátně (viz mapText).
+  function paintStation(g, w, h, t, at, size, under, over) {
     const k = 19;
     // Pozadí: hlubina s jemnou tečkovanou mřížkou
     const bg = g.createLinearGradient(0, 0, 0, h);
@@ -1267,7 +1267,7 @@
     g.fillStyle = 'rgba(127,232,255,.08)';
     for (let y = 10; y < h; y += 18) for (let x = 10; x < w; x += 18) g.fillRect(x, y, 1.6, 1.6);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineCap = 'round';
-    const pill = (text, x, y, color, size = 13) => {
+    const pill = (text, x, y, color) => {
       g.font = '700 ' + size + 'px "Segoe UI", sans-serif';
       const w = g.measureText(text).width + 16, h = size + 9;
       g.fillStyle = 'rgba(2,22,34,.82)'; g.strokeStyle = color; g.lineWidth = 1.5;
@@ -1364,11 +1364,28 @@
       if (over) over(L, P);
     }
   }
+  // Písmo mapy na plátně tak velké, aby na obrazovce mělo asi 11 px (plátno se zmenšuje podle okna)
+  const mapText = (c, w) => Math.min(24, Math.max(13, Math.round(11 * w / (c.clientWidth || w))));
   function drawMap() {
     if (!inGame() || !F) return;
     const c = $('mapcanvas'), g = c.getContext('2d'), t = performance.now() / 1000;
     const pulse = 0.5 + 0.5 * Math.sin(t * 4);
-    paintStation(g, c.width, c.height, t, (L) => [L === 1 ? 25 : 645, 56], (L, P) => {
+    // Na šířku jsou patra vedle sebe, na výšku pod sebou (jako v přehrání kola). Vysvětlivky se zalomí do řádků.
+    const tall = innerHeight > innerWidth, cw = tall ? RP_FW + 50 : 1240, size = mapText(c, cw);
+    const legend = [['me', 'Ty'], ['task', 'Tvůj úkol'], ['mod', 'Pozorovací modul'], ['lift', 'Výtah'], ['door', 'Průchod'], ['win', 'Okno']];
+    if (isSab()) legend.splice(3, 0, ['hatch', 'Průlez']);
+    const legendFont = '600 ' + size + 'px "Segoe UI", sans-serif', rows = [[]];
+    g.font = legendFont;
+    let used = 0;
+    for (const [kind, label] of legend) {
+      const width = g.measureText(label).width + 40;
+      if (used + width > cw - 20) { rows.push([]); used = 0; }
+      rows[rows.length - 1].push([kind, label, width]);
+      used += width;
+    }
+    const legendTop = tall ? 116 + RP_FH * 2 + 34 : 56 + RP_FH + 33, ch = legendTop + (rows.length - 1) * (size + 12) + 20;
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    paintStation(g, cw, ch, t, tall ? (L) => [25, L === 1 ? 56 : 116 + RP_FH] : (L) => [L === 1 ? 25 : 645, 56], size, (L, P) => {
       // Značky
       if (isSab()) for (const h of d.HATCHES) if (h.level === L) {
         const [x, y] = P(h), col = h.net === 'west' ? '#ff6b5c' : '#ff9e5c';
@@ -1446,13 +1463,11 @@
       }
     });
     // Vysvětlivky dole
-    const legend = [['me', 'Ty'], ['task', 'Tvůj úkol'], ['mod', 'Pozorovací modul'], ['lift', 'Výtah'], ['door', 'Průchod'], ['win', 'Okno']];
-    if (isSab()) legend.splice(3, 0, ['hatch', 'Průlez']);
-    g.font = '600 13px "Segoe UI", sans-serif'; g.textAlign = 'left';
-    const widths = legend.map(([, s]) => g.measureText(s).width + 40), total = widths.reduce((a, b) => a + b, 0);
-    let lx = c.width / 2 - total / 2;
-    const ly = c.height - 20;
-    legend.forEach(([kind, label], i) => {
+    g.font = legendFont; g.textAlign = 'left';
+    for (const [n, row] of rows.entries()) {
+     let lx = cw / 2 - row.reduce((sum, r) => sum + r[2], 0) / 2;
+     const ly = legendTop + n * (size + 12);
+     for (const [kind, label, width] of row) {
       const x = lx + 9;
       g.save();
       if (kind === 'me') { g.fillStyle = '#8dffb0'; g.beginPath(); g.moveTo(x, ly - 7); g.lineTo(x + 6, ly + 6); g.lineTo(x, ly + 2); g.lineTo(x - 6, ly + 6); g.closePath(); g.fill(); }
@@ -1464,8 +1479,9 @@
       if (kind === 'win') { g.strokeStyle = '#bff4ff'; g.lineWidth = 2.2; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(x - 8, ly); g.lineTo(x + 8, ly); g.stroke(); }
       g.restore();
       g.fillStyle = '#cfe9f2'; g.fillText(label, lx + 22, ly + 1);
-      lx += widths[i];
-    });
+      lx += width;
+     }
+    }
   }
 
   // Šipka k místu opravy při sabotáži. Vede po cestě (rampy, výtah), ne skrz zdi.

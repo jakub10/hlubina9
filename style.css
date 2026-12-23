@@ -594,6 +594,33 @@ body.cut :is(#hud, #play, #meeting, #end, #toasts, #vignette) { visibility: hidd
   #task > .card { padding-left: calc(var(--w) * .09); padding-right: calc(var(--w) * .08); }
 }
 
+/* Mobil na výšku: mapa, nastavení a porada dostanou skoro celou šířku okna (rám zůstane vidět nahoře a dole) */
+@media (max-width: 640px) and (orientation: portrait) {
+  #map > .card.wide { padding-left: calc(var(--w) * .035); padding-right: calc(var(--w) * .035); }
+  #settings > .card.wide, #meeting > .card.wide { padding-left: calc(var(--w) * .07); padding-right: calc(var(--w) * .07); }
+  .set { grid-template-columns: 1fr 40px 78px 40px; }
+  .set:has(small) > span { grid-column: 1 / -1; }
+  .set:has(small) > button:first-of-type { grid-column: 2; }
+  .set button { height: 38px; }
+  @media (max-width: 360px) {
+    .set > span { grid-column: 1 / -1; }
+    .set > button:first-of-type { grid-column: 2; }
+    #meeting header { gap: 8px; }
+    #meet-title { font-size: 17px; }
+    #meet-time { font-size: 22px; }
+    .vote .btn { padding: 5px 7px; font-size: 11.5px; }
+  }
+  #meeting > .card.wide { padding-top: calc(var(--w) * .2); padding-bottom: calc(var(--w) * .1); }
+  #meet-title { font-size: 20px; white-space: nowrap; }
+  #meet-menu { font-size: 0; gap: 0; padding: 0 14px; }        /* jen ozubené kolo, slovo Menu zůstává pro čtečky */
+  #meet-menu .ic { width: 22px; height: 22px; }
+  #meet-list { gap: 5px; }
+  #meetchat .log { height: 15vh; }
+  #meetchat form { position: sticky; bottom: 6px; border-radius: 12px; background: #06222f; }
+  .meet-cols { grid-template-columns: minmax(0, 1fr); }
+  .vote { grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 7px; }
+}
+
 /* Přehrání kola (game.js): mapa stanice s tečkami robotů, posuvník času, porady a seznam událostí */
 #replay > .card.wide { --w: min(1300px, 100%); }
 #rp-view { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
@@ -797,10 +824,11 @@ body.cut :is(#hud, #play, #meeting, #end, #toasts, #vignette) { visibility: hidd
   .screen > .card::before, .screen > .card::after { display: none; }
   .screen > .card h2 { font-size: 20px; }
   #map > .card.wide, #meeting > .card.wide { --w: 100%; }
-  #mapcanvas { width: auto; max-width: 100%; max-height: calc(100vh - 128px); max-height: calc(100dvh - 128px); }
-  /* Minihry: Zavřít je v rohu a obsah se řídí výškou obrazovky, aby se při hraní nemuselo nic posouvat */
+  #map > .card.wide { padding: 14px 22px 10px; }
+  #mapcanvas { width: auto; max-width: 100%; max-height: calc(100vh - 74px); max-height: calc(100dvh - 74px); }
+  /* Minihry a mapa: Zavřít je v rohu a obsah se řídí výškou obrazovky, aby se při hraní nemuselo nic posouvat */
   #task > .card { --w: min(620px, 100%); padding: 12px 38px 10px; }
-  #task > .card > .btn { position: absolute; top: 8px; right: 12px; margin: 0; padding: 7px 14px; font-size: 13px; }
+  #task > .card > .btn, #map > .card > .btn { position: absolute; top: 8px; right: 12px; margin: 0; padding: 7px 14px; font-size: 13px; }
   #task > .card h2 { margin: 0 92px 2px; font-size: 18px; }
   #task-help { margin: 0 86px 6px; font-size: 13px; line-height: 1.3; }
   #task .mg-canvas { width: auto; max-height: calc(100vh - 116px); max-height: calc(100dvh - 116px); }
