@@ -531,6 +531,7 @@
     $('role').style.color = hex(role().color);
     buildActions();
     taskSig = '';
+    goal = null; goalSeen = [];
     showRole();
   }
   // Velká karta s rolí: na začátku kola a znovu po klepnutí na roli. Jen text, v kole nic nemění.
@@ -1478,11 +1479,34 @@
     }
   }
 
-  // Šipka k místu opravy při sabotáži. Vede po cestě (rampy, výtah), ne skrz zdi.
+  // Úkoly, které má hráč právě v seznamu (při rušení signálu žádné)
+  function myTasks() {
+    const mode = gmode(), team = role().team;
+    if (!inGame() || jammed() || mode === 2 || (mode === 1 ? team === 'sab' : team !== 'crew')) return [];
+    return list(you().tasks, 10).map((id) => d.STATIONS.find((s) => s.id === id)).filter(Boolean);
+  }
+  // Cesta k úkolu: hráč na něj klepne v seznamu, nebo mačká T (nejbližší, další, … a nakonec vypnout)
+  let goal = null, goalSeen = [];
+  const goalStation = () => myTasks().find((s) => s.id === goal && !you().done.includes(s.id)) || null;
+  function setGoal(id) {
+    goal = id;
+    if (!id) goalSeen = [];
+    guideT = 0;                                              // šipka se přepočítá hned
+    drawTasks();
+  }
+  function nextGoal() {
+    const far = (s) => Math.hypot(s.x - me.x, s.z - me.z) + (s.level === me.level ? 0 : 20);
+    const rest = myTasks().filter((s) => !you().done.includes(s.id) && !goalSeen.includes(s.id)).sort((a, b) => far(a) - far(b));
+    if (rest.length) { goalSeen.push(rest[0].id); setGoal(rest[0].id); } else setGoal(null);
+  }
+
+  // Šipka k místu opravy při sabotáži, jinak k úkolu, který si hráč vybral. Vede po cestě (rampy, výtah), ne skrz zdi.
   let guideT = 0, guideAim = null;
   function drawGuide(sab) {
-    const g = $('fixguide'), fix = sab && inGame() ? d.FIXES[sab] : null;
-    world.setBeacon(fix || null);
+    const g = $('fixguide'), fix = sab && inGame() ? d.FIXES[sab] : goalStation();
+    if (goal && !sab && !fix && inGame() && you().done.includes(goal)) setGoal(null);   // hotovo
+    world.setBeacon(sab ? fix : null);
+    if (g.classList.contains('task') === !!sab) { g.classList.toggle('task', !sab); guideT = 0; }
     const show = !!fix && !inVentNow() && !pod;
     g.hidden = !show;
     if (!show) { if (guideAim) { world.setTrail([]); guideAim = null; } return; }
@@ -1506,12 +1530,12 @@
         }
         walked += len;
       }
-      world.setTrail(pts);
+      world.setTrail(pts, sab ? 0xff5a4a : 0xffc94d);
     }
     const rel = Math.atan2(-(guideAim.x - me.x), -(guideAim.z - me.z)) - yaw;
     g.firstElementChild.style.transform = 'rotate(' + (-rel).toFixed(3) + 'rad)';
     const dist = Math.round(Math.hypot(fix.px - me.x, fix.pz - me.z));
-    const text = fix.level === me.level && dist <= 3 ? 'Tady to oprav' :
+    const text = fix.level === me.level && dist <= 3 ? (sab ? 'Tady to oprav' : 'Tady: ' + fix.name) :
       d.byId[fix.area].name + ' · ' + dist + ' m' + (fix.level === me.level ? '' : fix.level > me.level ? ' · nahoru' : ' · dolů');
     const span = g.lastElementChild;
     if (span.textContent !== text) span.textContent = text;
@@ -1532,13 +1556,12 @@
   }
   function drawTasks() {
     if (!inGame()) return;
-    const y = you(), jam = jammed(), team = role().team, mode = gmode(), sig = JSON.stringify([jam, y, team, mode]);
+    const y = you(), jam = jammed(), team = role().team, mode = gmode(), sig = JSON.stringify([jam, y, team, mode, goal]);
     if (sig === taskSig) return;
     taskSig = sig;
     const hunters = list(S.game.hunters, 4).filter((id) => typeof id === 'string').map(nameOf).join(', ');
     const key = touch() ? '' : ' (M)';
-    const tasks = () => list(y.tasks, 10).map((id) => d.STATIONS.find((s) => s.id === id)).filter(Boolean)
-      .map((s) => [s.name, d.byId[s.area].name + (s.level ? ' · nahoře' : ' · dole'), y.done.includes(s.id)]);
+    const tasks = () => myTasks().map((s) => [s.name, d.byId[s.area].name + (s.level ? ' · nahoře' : ' · dole'), y.done.includes(s.id), s.id]);
     const rows = mode === 2 ? [['Seber jiskrový nástroj', 'Leží po stanici, ukazuje je mapa' + key], ['Zhasnutí: ' + (num(y.kills) ? y.kills : 0), 'Vyhraje poslední svítící, po čase nejvíc zhasnutí']]
       : mode === 1 && team === 'sab' ? [['Zhasni všechny schovávače', 'Než vyprší čas nebo opraví stanici'], ...list(y.mates, 3).map((id) => ['Parťák: ' + nameOf(id), ''])]
       : mode === 1 ? [['Lovec: ' + hunters, 'Utíkej a plň úkoly'], ...(jam ? [] : tasks())]
@@ -1546,9 +1569,17 @@
       : team === 'solo' ? [['Perly: ' + y.pearls + ' z ' + S.settings.pearls, y.pearl ? 'Další najdeš na mapě' : 'Další se brzy objeví']]
         : jam ? [['▒▒▒▒ rušeno ▒▒▒▒', 'Oprav signál v místnosti ' + H9.fixRoom('noise')]]
           : tasks();
-    $('tasks').querySelector('ul').replaceChildren(...rows.map(([text, sub, done]) => {
-      const li = el('li', done ? 'done' : '', text);
+    $('tasks').classList.toggle('lead', myTasks().some((s) => !y.done.includes(s.id)));   // nápověda u nadpisu
+    $('tasks').querySelector('ul').replaceChildren(...rows.map(([text, sub, done, id]) => {
+      const li = el('li', done ? 'done' : id && id === goal ? 'goal' : '', text);
       li.append(el('small', '', sub));
+      if (id && !done) {                                     // klepnutím se zapne a vypne cesta k úkolu
+        li.dataset.task = id;
+        li.tabIndex = 0;
+        li.setAttribute('role', 'button');
+        li.setAttribute('aria-pressed', id === goal);
+        li.title = id === goal ? 'Vypnout cestu' : 'Ukázat cestu';
+      }
       return li;
     }));
   }
@@ -1914,6 +1945,7 @@
       keys[e.code] = true;
       if (e.repeat) return;
       if (codes[e.code]) act(codes[e.code]);
+      else if (e.code === 'KeyT' && inGame()) nextGoal();
       else if (e.code === 'KeyV' && inGame()) thirdPerson = !thirdPerson;
       else if (e.code === 'KeyN') { const off = snd.toggle(); toast(off ? 'Zvuk vypnutý' : 'Zvuk zapnutý', off ? 'mute' : 'sound'); }
       else if (/^Digit[1-4]$/.test(e.code)) { if (inVentNow()) chooseVent(Number(e.code[5])); else if (e.code !== 'Digit4') emote(Number(e.code[5])); }
@@ -1926,6 +1958,18 @@
     addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
     addEventListener('focusin', () => { if (typing()) for (const k in keys) keys[k] = false; });
     addEventListener('beforeunload', (e) => { if (session && session.room && session.room.members.size > 1) e.preventDefault(); });
+
+    const pickTask = (e) => {
+      const li = e.target.closest('li[data-task]');
+      if (!li || (e.type === 'keydown' && e.code !== 'Enter' && e.code !== 'Space')) return;
+      e.preventDefault();
+      snd.click();
+      goalSeen = [];
+      setGoal(li.dataset.task === goal ? null : li.dataset.task);
+      if (goal && touch()) $('tasks').open = false;          // na mobilu seznam zakrývá výhled
+    };
+    $('tasks').addEventListener('click', pickTask);
+    $('tasks').addEventListener('keydown', pickTask);
 
     const view = $('view');
     let drag = null;

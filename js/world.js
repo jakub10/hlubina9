@@ -1438,7 +1438,7 @@
       groups.station.add(beacon);                            // v přípravně se nikdy neukáže
     }
 
-    // Svítící šipky na podlaze, které vedou k opravě (přes zdi nejsou vidět, jen na cestě)
+    // Svítící šipky na podlaze, které vedou k opravě (červené) nebo k vybranému úkolu (zlaté) (přes zdi nejsou vidět, jen na cestě)
     const TRAIL_MAX = 60;
     const chevron = new T.Shape();
     [[0, 0.42], [0.42, 0], [0.42, -0.22], [0, 0.18], [-0.42, -0.22], [-0.42, 0]].forEach(([x, y], i) => (i ? chevron.lineTo(x, y) : chevron.moveTo(x, y)));
@@ -1461,8 +1461,9 @@
       get floodBase() { return floodBase; },
       get hatchLids() { return hatchLids; },
       loadMap() { loadMap(); for (const p of pool) { p.lamp = null; p.light.intensity = 0; } },
-      // Body cesty k opravě [{ x, y, z, yaw }], nebo prázdné pole
-      setTrail(pts) { trailPts = pts.slice(0, TRAIL_MAX); trail.count = trailPts.length; trail.visible = trail.count > 0; },
+      // Body cesty k opravě nebo k úkolu [{ x, y, z, yaw }] a barva šipek, nebo prázdné pole
+      get trailCount() { return trail.count; },
+      setTrail(pts, color = 0xff5a4a) { trail.material.color.setHex(color); trailPts = pts.slice(0, TRAIL_MAX); trail.count = trailPts.length; trail.visible = trail.count > 0; },
       // Kde opravit sabotáž ({ level, px, pz } z data.FIXES), nebo null
       setBeacon(p) {
         beacon.visible = !!p;
