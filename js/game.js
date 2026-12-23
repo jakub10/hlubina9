@@ -9,13 +9,7 @@
   const near = (a, b, r) => a.level === b.level && dist(a, b) < r;
   const hex = (c) => '#' + c.toString(16).padStart(6, '0');
   const dark = (c) => 0.3 * (c >> 16) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255) < 100;
-  // Barva jména na tmavém pozadí: tmavé barvy (Půlnoční) zesvětlí k bílé, ať jdou přečíst
-  const textHex = (c) => {
-    const r = c >> 16, g = (c >> 8) & 255, b = c & 255, l = 0.3 * r + 0.59 * g + 0.11 * b;
-    if (l >= 140) return hex(c);
-    const k = (140 - l) / (255 - l), up = (v) => Math.round(v + (255 - v) * k);
-    return hex((up(r) << 16) | (up(g) << 8) | up(b));
-  };
+  const textHex = H9.textHex;   // čitelná barva jména, viz robots.js
   const num = (v) => typeof v === 'number' && Number.isFinite(v);
   const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
   const el = (tag, cls, text) => {

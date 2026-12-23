@@ -59,6 +59,7 @@
       pane: new T.MeshBasicMaterial({ transparent: true, opacity: 0.12, depthWrite: false }),   // rovná skla (okna, zábradlí)
       paint: new T.MeshStandardMaterial({ roughness: 0.42, metalness: 0.25, envMapIntensity: 0.7 }),   // lakovaný plech
       mirror: new T.MeshStandardMaterial({ roughness: 0.05, metalness: 1, envMapIntensity: 1.5 }),     // zrcadlo v šatníku
+      screen: new T.MeshBasicMaterial(),  // obrazovky na stěnách: obraz kreslí program podle druhu (viz SCREENS)
       plant: H9.shapes.leafMaterial(T, time),
       coral: H9.shapes.coralMaterial(T),
     };
@@ -107,6 +108,45 @@
           vPane = mix(.3, 1.5, side * side * side);`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPane;')
         .replace('#include <opaque_fragment>', 'diffuseColor.a *= vPane;\n#include <opaque_fragment>');
+    };
+    // Obrazovky na stěnách. Druh je v aAo.x: 0 sloupce, 1 vlny, 2 sonar, 3 zápis, 4 profil dna. Obraz se hýbe a počítá se
+    // přímo na ploše, takže jedna obrazovka = jeden díl. Nic na nich nesmí vypadat jako poloha hráče ani jako čitelný údaj.
+    const SCREENS = { bars: 0, waves: 1, sonar: 2, log: 3, floor: 4 };
+    M.screen.onBeforeCompile = (s) => {
+      s.uniforms.uT = time;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aAo; varying vec4 vS; varying vec2 vU;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = aAo; vU = uv;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+          varying vec4 vS; varying vec2 vU; uniform float uT;
+          float hash1(float n) { return fract(sin(n * 91.7) * 437.5); }`)
+        .replace('#include <opaque_fragment>', `
+          vec2 u = vU; float t = uT + vS.y * 7., lit = 0., soft = max(fwidth(u.y) * 1.5, .004), aspect = vS.z;
+          if (vS.x < .5) {                                                     // sloupce, které se pomalu mění
+            float n = 9., i = floor(u.x * n), f = fract(u.x * n);
+            float top = .12 + .55 * (.5 + .5 * sin(t * (.25 + hash1(i) * .5) + i * 2.1 + vS.y)) * (.5 + hash1(i + 3.) * .5);
+            lit = step(.16, f) * step(f, .84) * step(.1, u.y) * step(u.y, .1 + top) * (.45 + .55 * u.y / (.1 + top));
+          } else if (vS.x < 1.5) {                                             // dvě vlny přes sebe
+            float a = .47 + .2 * sin(u.x * 13. - t * 1.6) * (.6 + .4 * sin(u.x * 3. + t * .3)), b = .47 + .12 * sin(u.x * 23. - t * 2.3);
+            lit = smoothstep(soft * 3., soft, abs(u.y - a)) + .45 * smoothstep(soft * 2.5, soft, abs(u.y - b));
+          } else if (vS.x < 2.5) {                                             // kruhy a otáčející se paprsek
+            vec2 p = (u - vec2(.5, .46)) * vec2(aspect, 1.); float r = length(p) * 2.3;
+            float rings = smoothstep(soft * 6., soft * 2., abs(fract(r * 3.) - .5) / 3. * 2.) * .5;
+            float turn = fract((atan(p.y, p.x) + t * 1.1) / 6.2832);
+            lit = step(r, 1.) * (rings + pow(turn, 9.) * .75);
+          } else if (vS.x < 3.5) {                                             // zápis: řádky z čárek jedou nahoru
+            float row = u.y * 8. - floor(t * .5) , i = floor(row), f = fract(row);
+            float len = .25 + hash1(i) * .6, word = step(.14, fract(u.x * 9. + hash1(i + 7.) * 4.));
+            lit = step(.38, f) * step(f, .62) * step(.07, u.x) * step(u.x, len) * word * (.4 + .5 * hash1(i + 2.)) * step(.08, u.y);
+          } else {                                                             // profil mořského dna, který se posouvá
+            float x = u.x * 3. + t * .12, h = .3 + .1 * sin(x * 2.1) + .06 * sin(x * 5.3 + 1.) + .025 * sin(x * 13.);
+            lit = smoothstep(soft * 2.5, soft, abs(u.y - h)) + step(u.y, h) * (.16 + .1 * step(.8, fract((u.x + u.y * .6) * 14.)));
+          }
+          lit *= step(u.y, .82);
+          lit += step(.87, u.y) * step(u.y, .92) * step(.06, u.x) * step(u.x, .94) * .8;                        // proužek nahoře
+          float edge = smoothstep(0., .1, u.x) * smoothstep(1., .9, u.x) * smoothstep(0., .12, u.y) * smoothstep(1., .88, u.y);
+          vec3 tone = outgoingLight;
+          outgoingLight = tone * (.1 + .12 * edge) + mix(tone, vec3(max(tone.r, max(tone.g, tone.b))), .55) * lit * (.9 + .1 * sin(u.y * 260.));
+          #include <opaque_fragment>`);
     };
     // Tmavé kouty: podlaha, strop a stěny se u hran plynule ztmaví, jako by se tam světlo nedostalo.
     // Údaje má každý díl v aAo (viz add): podlaha = u kterých čtyř stran stojí zeď,
@@ -813,19 +853,15 @@
       const [nx, nz, ry] = NORM[side], vert = side === 'w' || side === 'e';
       return { X: (vert ? wx(line) : wx(mid)) + nx * k, Z: (vert ? wz(mid) : wz(line)) + nz * k, ry, tx: Math.cos(ry), tz: -Math.sin(ry) };
     };
-    // gain = jas svítících částí (1 = běžný)
-    function screen(L, side, line, mid, w, y, h, color, bars = 6, gain = 1) {
+    // kind = co ukazuje (viz SCREENS), skip = kolik náhodných čísel se přeskočí (aby se neposunulo další vybavení),
+    // gain = jas (1 = běžný)
+    function screen(L, side, line, mid, w, y, h, color, kind, skip = 6, gain = 1) {
       const b = d.baseY(L);
       let p = onWall(side, line, mid, 0.17);
       add('box', 'metal', p.X, b + y, p.Z, w + 0.18, h + 0.18, 0.1, 0x1e2c35, 0, p.ry);
       p = onWall(side, line, mid, 0.23);
-      add('box', 'glow', p.X, b + y, p.Z, w, h, 0.02, color, 0, p.ry, 0, 0.35 * gain);
-      p = onWall(side, line, mid, 0.25);
-      for (let i = 0; i < bars; i++) {                       // sloupcový graf na obrazovce
-        const off = (i - (bars - 1) / 2) * (w / (bars + 1)), hh = 0.12 + rnd() * (h * 0.6);
-        add('box', 'glow', p.X + p.tx * off, b + y - h / 2 + 0.1 + hh / 2, p.Z + p.tz * off, w / (bars + 3), hh, 0.02, 0xffffff, 0, p.ry, 0, 1.1 * gain);
-      }
-      add('box', 'glow', p.X, b + y + h / 2 - 0.1, p.Z, w * 0.8, 0.04, 0.02, 0xffffff, 0, p.ry, 0, 1.4 * gain);
+      add('box', 'screen', p.X, b + y, p.Z, w, h, 0.02, color, 0, p.ry, 0, 1.15 * gain, [SCREENS[kind], (line * 3 + mid) % 7, w / h, 0]);
+      for (let i = 0; i < skip; i++) rnd();
     }
     // Bedna z plechu s rohovými lištami
     function crate(L, cx, cz, size, color, ry = 0, y0 = 0) {
@@ -838,12 +874,12 @@
     }
     // Horní patro
     // Obrazovky jen na plných stěnách, ne přes okna
-    screen(1, 'n', 0, 12.5, 1.6, 1.9, 1.1, 0x39d0ff);       // sonar: dvě velké obrazovky
-    screen(1, 'n', 0, 16.5, 1.6, 1.9, 1.1, 0x39d0ff);
-    screen(1, 'e', 8, 5.5, 1.5, 1.7, 0.9, 0x5dffa0, 5);    // skleník
-    screen(1, 'w', 22, 5.4, 1.6, 1.8, 0.9, 0xffb45c, 5);   // dok
-    screen(1, 'n', 9, 12, 2.4, 1.9, 1.2, 0x8ab8ff, 8, 0.65);     // můstek
-    screen(1, 'n', 9, 18, 2.4, 1.9, 1.2, 0x8ab8ff, 8, 0.65);
+    screen(1, 'n', 0, 12.5, 1.6, 1.9, 1.1, 0x39d0ff, 'sonar');       // sonar: dvě velké obrazovky
+    screen(1, 'n', 0, 16.5, 1.6, 1.9, 1.1, 0x39d0ff, 'floor');
+    screen(1, 'e', 8, 5.5, 1.5, 1.7, 0.9, 0x5dffa0, 'bars', 5);    // skleník
+    screen(1, 'w', 22, 5.4, 1.6, 1.8, 0.9, 0xffb45c, 'log', 5);   // dok
+    screen(1, 'n', 9, 12, 2.4, 1.9, 1.2, 0x8ab8ff, 'floor', 8, 0.75);     // můstek
+    screen(1, 'n', 9, 18, 2.4, 1.9, 1.2, 0x8ab8ff, 'bars', 8, 0.75);
     // Znak Můstku: obě obrazovky mají lem a dvě rysky směrem k průchodu do Sonaru.
     // dir = kde je střed místnosti (1 = vpravo, -1 = vlevo)
     function bridgeTrim(mid, dir) {
@@ -924,7 +960,7 @@
       add('box', 'matte', X, 6.02, Z, 4.6, 0.02, 2.8, 0xd46a9f);
       add('ring', 'matte', X, 6.035, Z, 1.6, 1.6, 0.2, 0xffd0e6, Math.PI / 2);
     }
-    screen(1, 's', 19, 4.5, 1.6, 1.9, 0.9, 0xff9ecb, 4);   // kajuty
+    screen(1, 's', 19, 4.5, 1.6, 1.9, 0.9, 0xff9ecb, 'log', 4);   // kajuty
     {                                                        // dílna: nástěnka s nářadím a bedny
       const p = onWall('w', 22, 15.9, 0.14), b = 6;
       add('box', 'metal', p.X, b + 1.8, p.Z, 2.4, 1.5, 0.08, 0x3a4650, 0, p.ry);
@@ -940,10 +976,10 @@
       crate(1, 23.4, 17.0, 0.7, 0xc9a24a, -0.3);
     }
     // Dolní patro
-    screen(0, 'e', 8, 5.0, 1.4, 1.9, 0.9, 0x2ee6d6, 5);    // akvárium
-    screen(0, 's', 6, 12.8, 1.6, 2.0, 0.9, 0x4f9dff, 5);   // čerpadla
-    screen(0, 'n', 0, 24.5, 1.5, 2.0, 0.9, 0xb58cff, 5);   // sklad
-    screen(0, 'e', 30, 16.5, 1.5, 2.0, 0.9, 0xfff07a, 5);  // generátor
+    screen(0, 'e', 8, 5.0, 1.4, 1.9, 0.9, 0x2ee6d6, 'waves', 5);    // akvárium
+    screen(0, 's', 6, 12.8, 1.6, 2.0, 0.9, 0x4f9dff, 'bars', 5);   // čerpadla
+    screen(0, 'n', 0, 24.5, 1.5, 2.0, 0.9, 0xb58cff, 'log', 5);   // sklad
+    screen(0, 'e', 30, 16.5, 1.5, 2.0, 0.9, 0xfff07a, 'waves', 5);  // generátor
     {                                                        // akvárium: lavička a kořenáče s korály
       const [X, Z] = P(5.7, 0.35);
       add('box', 'metal', X, 0.45, Z, 1.6, 0.1, 0.55, 0x2d6068);
@@ -976,7 +1012,7 @@
         add('cyl', 'metal', X, 2.4, Z + 0.1, 0.05, 0.4, 0.05, 0x9fb4c0);
       }
       add('box', 'metal', wx(3), 2.6, wz(18.9), 2.2, 0.08, 0.2, 0x53636d);
-      screen(0, 'n', 11, 2.0, 1.4, 2.0, 0.8, 0xff7a66, 4);
+      screen(0, 'n', 11, 2.0, 1.4, 2.0, 0.8, 0xff7a66, 'bars', 4);
     }
     {                                                        // generátor: řada baterií a výstražné pruhy
       for (let i = 0; i < 5; i++) {
@@ -1100,6 +1136,9 @@
           });
           shape.setAttribute('aTile', new T.InstancedBufferAttribute(new Float32Array(tiles), 2));
           if (where === 'custom') lidGeos.push(shape);         // uvolní se s vlastní mapou
+        } else if (mat === 'screen') {                         // druh obrazovky
+          shape = new T.BufferGeometry().copy(G[geo]);
+          shape.setAttribute('aAo', new T.InstancedBufferAttribute(new Float32Array(list.flatMap((p) => p.ao)), 4));
         } else {
           shape = H9.shareGeo(T, G[geo]);                      // vlastní obal, viz H9.shareGeo
           if (where === 'custom') ownGeos.push(shape);
@@ -1450,6 +1489,7 @@
         const t = time.value;
         power += ((world.blackout ? 0.04 : 1) - power) * Math.min(1, dt * 5);
         M.glow.color.setScalar(power);
+        M.screen.color.setScalar(power);
         hemi.intensity = (0.7 + 0.22 * power) * bright;                 // 0.7 = výpadek proudu, ať není větší tma než dřív (skla už nesvítí)
         sun.intensity = 0.15 + 0.2 * power;
         turbine.rotation.y += dt * (0.3 + power * 2.2);

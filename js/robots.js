@@ -184,6 +184,12 @@
     }
     return new T.CanvasTexture(c);
   }
+  // Barva jména na tmavém pozadí: tmavé barvy (Půlnoční) zesvětlí k bílé, ať jdou přečíst
+  H9.textHex = (c) => {
+    const r = c >> 16, g = (c >> 8) & 255, b = c & 255, l = 0.3 * r + 0.59 * g + 0.11 * b;
+    const k = l < 140 ? (140 - l) / (255 - l) : 0, up = (v) => Math.round(v + (255 - v) * k);
+    return '#' + ((up(r) << 16) | (up(g) << 8) | up(b)).toString(16).padStart(6, '0');
+  };
   function textSprite(T, text, color) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 64;
@@ -192,7 +198,7 @@
     g.textAlign = 'center'; g.textBaseline = 'middle';
     // Tmavý podklad: ve skupině robotů bližší jméno zakryje vzdálenější a nesplývá se světlým pozadím
     const w = Math.min(250, g.measureText(text).width + 34);
-    g.fillStyle = 'rgba(2,16,28,.62)';
+    g.fillStyle = 'rgba(2,16,28,.78)';
     g.beginPath();
     if (g.roundRect) g.roundRect(128 - w / 2, 9, w, 46, 23); else g.rect(128 - w / 2, 9, w, 46);
     g.fill();
@@ -202,7 +208,8 @@
     g.fillText(text, 128, 32);
     const t = new T.CanvasTexture(c);
     t.colorSpace = T.SRGBColorSpace;
-    const s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+    const s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));   // v mlze nebledne
+    s.renderOrder = 5.5;                                     // až po sklech (5), ať je nepřekryjí, ale před inkoustem (6), který jméno schová
     s.scale.set(1.5, 0.375, 1);
     s.position.y = 2.12;
     return s;
@@ -377,6 +384,8 @@
     const rainbow = glowHex === -2;
     lean.add(hat.group);
     solid.push(hat.group);
+    hat.group.updateWorldMatrix(true, true);
+    const hatTop = new T.Box3().setFromObject(hat.group).max.y;   // bez ozdoby -Infinity
     // Kovová část ozdoby se přidá ke kovu na těle
     for (const m of hat.group.children.slice()) {
       if (m.material !== trim) continue;
@@ -423,8 +432,8 @@
       legMesh.instanceMatrix.needsUpdate = true;
     };
     placeLegs();
-    const tag = textSprite(T, look.name, '#' + col.getHexString());
-    tag.position.y = 2.75;
+    const tag = textSprite(T, look.name, H9.textHex(bodyHex));
+    tag.position.y = Math.max(2.5, hatTop) + 0.24;           // nad ozdobou, ať je vysoká jakkoli
     g.add(tag);
 
     let walk = 0, off = false, t = 0, stepping = false;
