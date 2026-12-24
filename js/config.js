@@ -102,6 +102,42 @@
     'Všechny role': { tasks: 6, killCd: 48, fillTo: 10, saboteurs: 2, nInk: 1, nEcho: 1, nSonar: 1, nMech: 1, nKeeper: 1, nBio: 1, nPearl: 1 },
   };
 
+  // Dnešní výzva: každý den jiná hra s boty, pro všechny stejná (podle data). Splní se výhrou.
+  const DIVES = [
+    ['Bleskový ponor', 'Všichni běhají jako o závod a sabotér dlouho nečeká.', { speed: 1.5, tasks: 6, killCd: 20 }],
+    ['Dva stíny', 'V deseti robotech se schovávají dva sabotéři.', { saboteurs: 2, fillTo: 10, tasks: 6, killCd: 40 }],
+    ['Kalná voda', 'Boti vidí jen na pár metrů, takže svědků bude málo.', { botSight: 6, tasks: 7, killCd: 35 }],
+    ['Velký úklid', 'Stanice je hodně rozbitá: každý má deset úkolů.', { tasks: 10, killCd: 40 }],
+    ['Hon v hlubině', 'Na schovávanou: Lovce znáš, ale uteč mu.', { mode: 1, timeLimit: 180, fillTo: 8 }],
+    ['Jiskření', 'Jiskrová bitva osmi robotů. Kdo zůstane svítit?', { mode: 2, timeLimit: 180, fillTo: 8 }],
+    ['Rychlá slova', 'Porada trvá jen 20 sekund, zato má každý dvě zvonění.', { meetTime: 20, bells: 2, tasks: 7 }],
+    ['Mlčenlivá kapsle', 'Po hlasování se nedozvíš, jestli odplul sabotér.', { reveal: 0, tasks: 7 }],
+    ['Samí mistři', 'Skoro každý má v posádce nějakou schopnost.', { fillTo: 10, saboteurs: 2, nInk: 1, nEcho: 1, nSonar: 2, nMech: 2, nKeeper: 2, nBio: 1, tasks: 6, killCd: 45 }],
+    ['Perlová horečka', 'Lovec perel potřebuje jen čtyři perly. Pospěšte si!', { nPearl: 1, pearls: 4, fillTo: 8, tasks: 6 }],
+    ['Zlobivá elektřina', 'Sabotáže chodí jedna za druhou a voda stoupá rychle.', { sabCd: 15, floodTime: 45, nMech: 2, tasks: 7 }],
+    ['Bouře jisker', 'Bitva deseti rychlých robotů.', { mode: 2, speed: 1.25, fillTo: 10, timeLimit: 240 }],
+  ];
+  // day = číslo dne (dny od roku 1970 podle místního času). Po dvanácti dnech se výzvy opakují.
+  function dailyDive(day) {
+    const [name, desc, settings] = DIVES[(((Math.floor(day) || 0) * 7) % DIVES.length + DIVES.length) % DIVES.length];
+    return { name, desc, settings: cleanSettings({ ...settings, public: 0 }) };
+  }
+  // Ocenění na konci kola: [název, ikona, 1, 2–4, 5 a víc]. Rozdává je hostitel (Sim.awards), každý robot má nejvýš jedno.
+  const AWARDS = {
+    eye: ['Detektiv', 'eye', 'správný hlas', 'správné hlasy', 'správných hlasů'],
+    fix: ['Opravář', 'drone', 'opravená sabotáž', 'opravené sabotáže', 'opravených sabotáží'],
+    spark: ['Jiskra', 'bolt', 'zhasnutí', 'zhasnutí', 'zhasnutí'],
+    pearl: ['Perlař', 'shell', 'perla', 'perly', 'perel'],
+    work: ['Dříč', 'wrench', 'úkol', 'úkoly', 'úkolů'],
+    walk: ['Poutník', 'map', 'metr', 'metry', 'metrů'],
+  };
+  // Text ocenění „Dříč: 5 úkolů“, nebo '' u neznámého druhu či čísla (data jsou ze sítě)
+  function awardText(kind, n) {
+    if (typeof kind !== 'string' || !Object.hasOwn(AWARDS, kind) || !int(n, 1, 99999)) return '';
+    const a = AWARDS[kind];
+    return a[0] + ': ' + n + ' ' + a[n === 1 ? 2 : n < 5 ? 3 : 4];
+  }
+
   const COLORS = [
     ['Azurová', 0x4fe3ff], ['Oranžová', 0xffa23d], ['Růžová', 0xff86c8], ['Žlutá', 0xfff06a], ['Perleťová', 0xf1f5ff], ['Modrá', 0x6f86ff],
     ['Limetková', 0x8dff7a], ['Korálová', 0xff6b5c], ['Fialová', 0xa56bff], ['Mořská', 0x1fb5a0], ['Písková', 0xc9a06a], ['Břidlicová', 0x66798c],
@@ -126,9 +162,33 @@
     const s = t.slice(0, max * 4).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ');
     return Array.from(s.replace(/\s+/g, ' ').trim()).slice(0, max).join('');
   }
+  // ---------- slušný chat ----------
+  // Hrají děti, často s cizími lidmi: sprostá slova a nadávky se nahradí hvězdičkami, telefon, e-mail a odkaz tečkami.
+  // Slova se porovnávají bez diakritiky, bez zdvojených písmen a s číslicemi místo písmen (k0k0t). Není to neprůstřelné,
+  // proto jde hráče i ztlumit (game.js). Nové slovo = kousek do RUDE, test hlídá, že nezakryje běžný text hry.
+  const RUDE = new RegExp('^(?:' + [
+    'kokot', 'kurv', 'pic(?:[aeiou]|us.*|ov.*)$', '(?:vy|za|po|od|do|na|roz|pro|pre|u|o|s|z)?(?:jeb|mrd)', '(?:vy|za|po|na|pro|pre|u)?(?:srat|sral|srac|sran|seru$|sere)',
+    'kund[aeouy]$', 'cura[kc]', 'cubk', 'devk[aouy]$', 'buzerant', 'buzn', 'negr', 'nig(?:er|a)', 'fuck', 'shit', 'bitch', 'cunt', 'ashole', 'whore', 'porno?$',
+    'debil', 'idiot', 'kreten', 'retard', 'dement[ei]?$', 'hov(?:no|na|en)$', 'chcipni', 'zdochni', 'kys$',
+  ].join('|') + ')');
+  const SPELL = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's' };
+  const rude = (w) => RUDE.test(w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[013457@$]/g, (c) => SPELL[c]).replace(/[^a-z]/g, '').replace(/(.)\1+/g, '$1'));
+  const CONTACT = /(?:https?:\/\/|www\.)\S+|[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d(?:[\s./-]?\d){8,}/giu;
+  const HURT = /(?:zab[ií](?:j|jte|te)?|ob[eě]s)\s+s[ae](?![\p{L}])/giu;      // „zab*j se“ není legrace
+  const SPACED = /(?<![\p{L}\p{N}])(?:[\p{L}\p{N}@$][^\p{L}\p{N}@$]+){3,}[\p{L}\p{N}@$](?![\p{L}\p{N}])/gu;   // k u r v a
+  function cleanChat(t, max) {
+    return Array.from(cleanText(t, max).replace(CONTACT, '•••').replace(HURT, '***')
+      .replace(SPACED, (s) => (rude(s) ? '***' : s)).replace(/[\p{L}\p{N}@$]+/gu, (w) => (rude(w) ? '***' : w))).slice(0, max).join('');
+  }
+  // Přezdívka se sprostým slovem se nahradí celá
+  function cleanName(t) {
+    const s = cleanText(t, 12);
+    return s && cleanChat(s, 12) === s ? s : 'Robot';
+  }
   function cleanLook(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
-    const out = { name: cleanText(src.name, 12) || 'Robot' };
+    const out = { name: cleanName(src.name) };
     for (const key in LOOK) {
       const v = src[key];
       out[key] = Number.isInteger(v) && v >= 0 && v < LOOK[key].length ? v : 0;
@@ -305,6 +365,7 @@
 
   const api = {
     PROTOCOL: 5, MIN_PLAYERS: 4, ROLES, SETTINGS, ROLE_KEYS, PRESETS, LOOK, BOT_NAMES, MODES, WEAPONS, MOD_HOOKS,
+    AWARDS, DIVES, awardText, dailyDive, cleanChat, cleanName,
     cleanText, cleanLook, cleanSettings, dealRoles, shuffle, maxSaboteurs, roleMode, cleanMod, cleanRoleInfo, modSettings, cleanReplay,
   };
   root.H9 = Object.assign(root.H9 || {}, { cfg: api });

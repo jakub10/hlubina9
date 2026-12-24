@@ -55,6 +55,9 @@
     return hit.length === 1 && areas.get(hit[0]) ? hit[0] : '';
   }
 
+  // Zmiňuje věta robota toho jména? Snese pády („Šroubku“)
+  const saysName = (ws, name) => nameWords(name).length > 0 && nameWords(name).every((n) => ws.some((w) => fits(w, stem(n))));
+
   // Ověří krok hráče. Platí v kole i v přípravně. Při odmítnutí zvýší p.tp,
   // takže si klient vezme polohu od hostitele a staré zprávy přestanou platit.
   function applyMove(p, m) {
@@ -107,6 +110,7 @@
           ...d.SPAWNS[i], y: d.baseY(d.SPAWNS[i].level), yaw: 0, tp: 1, budget: 3,
           killCd: hunter ? HIDE_HEAD + 3 : this.mode === 2 ? 0 : settings.killCd * 0.75, abCd: 8, hatchCd: 0, until: 0, bells: settings.bells, vent: null, ventT: 0, ventHop: 0, ventPlan: null,
           hold: hunter ? HIDE_HEAD : 0, weapon: null, uses: 0, kills: 0, itemId: null, flee: 0,
+          fixes: 0, hits: 0, walked: 0,                       // jen pro ocenění na konci kola
           tasks: cfg.shuffle(d.STATIONS.map((s) => s.id), rng).slice(0, settings.tasks), done: [], work: null,
           pearls: 0, pearl: null, pearlAt: 5,
           path: null, wait: 1 + rng() * 3, arrive: 0.2, then: null, goal: null, atGoal: null,
@@ -241,9 +245,20 @@
       this.state = 'end';
       this.sab = null;
       this.meeting = null;
-      this.result = { winner, why, soloId: soloId || null, roles: Object.fromEntries(this.ps.map((p) => [p.id, p.role])) };
+      this.result = { winner, why, soloId: soloId || null, roles: Object.fromEntries(this.ps.map((p) => [p.id, p.role])), awards: this.awards() };
       this.recEvent('e', cfg.cleanText(why, 120));
       this.hook('end', { winner, soloId: soloId || null });
+    }
+
+    // Ocenění kola: [id robota, druh z cfg.AWARDS, počet], každý robot nejvýš jedno. Počítá se až na konci.
+    awards() {
+      const out = [], took = new Set();
+      for (const [kind, count, min] of [['eye', (p) => p.hits, 1], ['fix', (p) => p.fixes, 1], ['spark', (p) => p.kills, 1],
+        ['pearl', (p) => p.pearls, 1], ['work', (p) => p.done.length, 1], ['walk', (p) => Math.round(p.walked), 50]]) {
+        const best = this.ps.filter((p) => !took.has(p) && count(p) >= min).sort((a, b) => count(b) - count(a))[0];
+        if (best) { took.add(best); out.push([best.id, kind, count(best)]); }
+      }
+      return out;
     }
 
     // ---------- záznam kola (přehrání po konci) ----------
@@ -369,7 +384,7 @@
       else if (op === 'done' && p.work && p.work.id === id && this.time - p.work.at >= (fix ? MIN_FIX : MIN_TASK)) {
         const type = p.work.type;
         p.work = null;
-        if (fix) this.fixed(type); else this.finishTask(p, id);
+        if (fix) this.fixed(type, p); else this.finishTask(p, id);
       }
     }
     finishTask(p, id) {
@@ -524,8 +539,10 @@
         .map((p) => ({ id: p.id, at: this.time + delay }));
       return true;
     }
-    fixed(type) {
+    // by = kdo ji opravil (nemusí být, třeba příkaz módu)
+    fixed(type, by) {
       if (!this.sab || this.sab.type !== type) return;
+      if (by) by.fixes++;
       this.sab = null;
       this.recEvent('f', type);
       this.sabReady = this.time + this.cfg.sabCd;
@@ -549,6 +566,7 @@
       } else if (p.role === 'mech') {
         if (!this.sab || this.sab.drone) { this.say([p.id], 'Teď není co opravovat.'); return false; }
         this.sab.drone = this.time + DRONE_TIME;
+        this.sab.pilot = p;
         this.say(null, 'Opravný dron vyrazil!');
       } else if (p.role === 'keeper') {
         this.fx.push({ k: 'buoy', ...at, r: 4.5, until: this.time + 18 });
@@ -613,7 +631,7 @@
         const type = this.sab.type;
         if (p.role === 'mech' && this.ability(p)) { p.wait = 1; return; }
         p.fixing = true;
-        this.go(p, d.FIXES[type], () => { p.fixing = false; this.fixed(type); }, 3.5);
+        this.go(p, d.FIXES[type], () => { p.fixing = false; this.fixed(type, p); }, 3.5);
         return;
       }
       if (p.team === 'solo' && p.pearl) { this.go(p, p.pearl, null, 2 + rng() * 3); return; }
@@ -771,7 +789,8 @@
       const left = humans ? this.cfg.meetTime : Math.min(18, this.cfg.meetTime);
       this.meeting = {
         by: by.id, victim: body ? body.victim : null, room: body ? body.room : '', left, t: 0, votes: {}, log: [], accused: [],
-        said, next: 1, done: false, out: null, suspect, body, defended,     // body a defended jen pro boty, slow() je neposílá
+        said, next: 1, done: false, out: null, suspect, body, defended,     // body a další jen pro boty, slow() je neposílá
+        claims: [], told: [], guessed: false,
         bots: this.alive().filter((p) => p.bot).map((p) => ({ id: p.id, at: left * (0.3 + this.rng() * 0.4) })),
       };
       this.sab = null; this.lift = null;
@@ -795,7 +814,56 @@
     // Text už je vyčištěný v room.js. Zhaslí si píšou jen mezi sebou.
     chat(id, text) {
       const p = this.byId.get(id);
-      if (p && this.meeting) this.line(p, text, !p.alive);
+      if (!p || !this.meeting) return;
+      this.line(p, text, !p.alive);
+      if (p.alive && !this.meeting.done) this.answer(p, text);
+    }
+    // Boti na poradě poslouchají: „byl jsem v…“ potvrdí nebo vyvrátí svědek, na „kde“ odpoví oslovený bot (jinak dva náhodní)
+    // a na „kdo“ řekne svůj tip ten, kdo má největší podezření. Každá odpověď padne za poradu jen jednou, ať chat nezahltí.
+    answer(p, text) {
+      const m = this.meeting, ws = words(text), claim = claimedRoom(text), out = [];
+      if (claim) {
+        if (!m.claims.includes(p.id)) { m.claims.push(p.id); out.push(...this.checkClaim(p, claim)); }
+      } else if (ws.includes('kde')) {
+        const free = this.alive().filter((o) => o.bot && !m.told.includes(o.id)), named = free.filter((o) => saysName(ws, o.look.name));
+        for (const o of named.length ? named : this.alive().some((q) => saysName(ws, q.look.name)) ? [] : cfg.shuffle(free, this.rng).slice(0, 2)) {
+          m.told.push(o.id);
+          out.push(...this.tellWhere(o, p));
+        }
+      } else if (ws.includes('kdo') && !m.guessed) {
+        m.guessed = true;
+        const tips = this.others().filter((o) => o.bot).flatMap((o) => Object.entries(o.sus)
+          .filter(([id, n]) => n >= 15 && this.byId.get(id).alive).map(([id, n]) => [n, o, id])).sort((a, b) => b[0] - a[0]);
+        const any = this.others().filter((o) => o.bot);
+        if (tips.length) out.push([tips[0][1], 'Nejvíc podezírám: ' + this.byId.get(tips[0][2]).look.name + '.']);
+        else if (any.length) out.push([this.pick(any), 'Nevím. Nic podezřelého jsem neviděl.']);
+      }
+      if (!out.length) return;
+      m.said.unshift(...out);
+      m.next = Math.min(m.next, 1.2);
+    }
+    // Tvrzení hráče o místě proti tomu, co bot viděl v posledních vteřinách. Kdo tam opravdu byl, toho nikdo neobviní.
+    checkClaim(p, claim) {
+      const w = this.others().filter((o) => o.bot && o !== p && Object.hasOwn(o.seen, p.id) && this.time - o.seen[p.id].t <= REC_WINDOW)
+        .sort((a, b) => b.seen[p.id].t - a.seen[p.id].t);
+      const yes = w.find((o) => o.seen[p.id].room === claim);
+      if (yes) {
+        for (const o of this.others()) if (o.bot && o.sus[p.id] && o.witness !== p.id) o.sus[p.id] = Math.max(0, o.sus[p.id] - 12);
+        return [[yes, 'Sedí to. ' + p.look.name + ' tam byl, viděl jsem ho.']];
+      }
+      if (!w.length || this.whereWas(p).seen.has(claim)) return [];
+      this.meeting.suspect(p.id, 20, null);
+      return [[w[0], 'To nesedí! ' + p.look.name + ' byl tady: ' + w[0].seen[p.id].room + '.']];
+    }
+    // Bot řekne, kde byl. Vychází z obhajoby, takže sabotér může zalhat a svědek ho opravit.
+    tellWhere(o, asker) {
+      const m = this.meeting;
+      if (m.defended.includes(o.id)) return [[o, 'Už jsem to říkal. Nemám co skrývat.']];
+      m.defended.push(o.id);
+      const lines = m.body ? this.defend(o, m.body, asker, m.suspect) : [];
+      if (!lines.length) { const { top } = this.whereWas(o); return top ? [Object.assign([o, 'Byl jsem tady: ' + top + '.'], { real: top })] : []; }
+      lines[0][1] = lines[0][1].replace('Já ne! ', '').replace('Byl jsem tam,', 'Byl jsem tady: ' + m.body.room + ',');
+      return lines;
     }
     accuse(p, id) {
       const m = this.meeting, o = this.byId.get(id);
@@ -881,6 +949,7 @@
       m.done = true;
       m.left = 5;
       this.recEvent('v', m.out ? this.ix(this.byId.get(m.out)) : tie ? -2 : -1);    // -2 remíza, -1 nikdo
+      for (const p of this.ps) if (Object.hasOwn(m.votes, p.id) && m.votes[p.id] && this.byId.get(m.votes[p.id]).team === 'sab' && p.team !== 'sab') p.hits++;
       if (m.out) {
         this.byId.get(m.out).alive = false;
         for (const p of this.ps) { delete p.sus[m.out]; if (p.witness === m.out) p.witness = null; }
@@ -928,6 +997,7 @@
         this.trail = this.trail.filter((t) => this.time - t.t < 12);
         for (const p of this.alive()) {
           if (!p.last || dist(p, p.last) > 0.7 || p.last.level !== p.level) {
+            if (p.last && dist(p, p.last) < 6) p.walked += dist(p, p.last);     // delší skok = výtah nebo přesun na poradu
             p.last = { level: p.level, x: p.x, z: p.z };
             this.trail.push({ ...p.last, t: this.time, id: p.id });
           }
@@ -945,7 +1015,7 @@
       this.tick.think -= dt;
       if (this.tick.think <= 0) { this.tick.think = 0.3; this.think(); }
       if (this.state !== 'play' || !this.sab) return;
-      if (this.sab.drone && this.time >= this.sab.drone) { this.fixed(this.sab.type); return; }
+      if (this.sab.drone && this.time >= this.sab.drone) { this.fixed(this.sab.type, this.sab.pilot); return; }
       if (this.sab.type === 'flood') {
         this.sab.left -= dt;
         if (this.sab.left <= 0) this.end('sab', 'Voda zaplavila stanici.');

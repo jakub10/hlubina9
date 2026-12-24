@@ -112,7 +112,7 @@
       const p = this.members.get(id);
       if (!p || !m || typeof m !== 'object' || typeof m.t !== 'string') return;
       if (m.t === 'chat') {
-        const text = cfg.cleanText(m.text, 100);
+        const text = cfg.cleanChat(m.text, 100);
         if (!text || p.clock - p.lastChat < 0.8) return;
         if (this.sim && this.sim.state !== 'meeting') return;
         p.lastChat = p.clock;

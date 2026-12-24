@@ -559,6 +559,123 @@ test('zprávy se vejdou do 16 kB i v plné místnosti', () => {
   ok(max < 16000, 'největší zpráva má ' + max + ' B');
 });
 
+console.log('Slušný chat, odpovědi botů, ocenění a denní výzva');
+test('chat zakryje sprostá slova, telefon, e-mail a odkaz, běžný text nechá být', () => {
+  for (const t of ['kokot', 'KuRvA', 'k0k0t', 'kuuurva', 'k u r v a', 'k.u.r.v.a', 'Zasraný', 'zmrde', 'vyjebat', 'debile', 'fuck', 'zabij se', 'zabi sa'])
+    ok(cfg.cleanChat('ty ' + t + ' tam', 100) === 'ty *** tam', t + ' → ' + cfg.cleanChat('ty ' + t + ' tam', 100));
+  for (const t of ['777 123 456', '+420777123456', 'jan@example.cz', 'https://zly.example/x', 'www.zly.example']) eq(cfg.cleanChat('viz ' + t, 100), 'viz •••');
+  const fine = ['Byl jsem v Dílně, plnil jsem úkol č. 5.', 'Srazil jsem se s Kotvou u průlezu.', 'Podezírám: Šroubek! Určitě.', 'Kurz na sonar', 'piknik v 15:30',
+    ...Object.values(cfg.ROLES).flatMap((r) => [r.name, r.desc]), ...cfg.MODES.flatMap((m) => [m.name, m.desc]), ...cfg.BOT_NAMES, ...cfg.SETTINGS.map((q) => q.label),
+    ...cfg.DIVES.flatMap((q) => [q[0], q[1]]), ...d.AREAS.map((a) => a.name), ...d.STATIONS.map((q) => q.name)];
+  for (const t of fine) eq(cfg.cleanChat(t, 300), t);
+  eq(cfg.cleanChat({}, 100), ''); eq(cfg.cleanChat('x'.repeat(500), 100).length, 100);
+  eq(cfg.cleanLook({ name: 'Kurvička' }).name, 'Robot'); eq(cfg.cleanLook({ name: 'Jakub' }).name, 'Jakub');
+  const t0 = Date.now();
+  for (const t of ['a '.repeat(200), '1'.repeat(400), 'a@'.repeat(200), 'k.'.repeat(200)]) for (let i = 0; i < 200; i++) cfg.cleanChat(t, 100);
+  ok(Date.now() - t0 < 1500, 'filtr je pomalý');
+});
+test('místnost zakryje sprosté slovo v chatu přípravny i porady', () => {
+  const { room } = makeRoom(2);
+  room.tick(1); room.message('p1', { t: 'chat', text: 'ty debile' });
+  eq(room.log[room.log.length - 1][2], 'ty ***');
+  room.message('p1', { t: 'ready', on: true }); room.startNow(); room.sim.startMeeting(room.sim.ps[0], null);
+  room.tick(1); room.message('p1', { t: 'chat', text: 'ty debile' });
+  ok(room.sim.meeting.log.some((l) => l[0] === 'p1' && l[2] === 'ty ***'));
+});
+// Porada: p0 je člověk, ostatní boti. seen = koho a kde bot viděl.
+function meetSim(roles, body = true) {
+  const s = makeSim(roles);
+  s.ps.forEach((p, i) => { p.bot = i > 0; });
+  for (let i = 0; i < 8; i++) { s.time += 1; s.recHist(); }
+  const v = s.ps[s.ps.length - 1];
+  if (body) s.zap(s.ps.find((p) => p.team === 'sab'), v);
+  return { s, meet: () => { s.startMeeting(s.ps[0], s.bodies[0] || null); s.meeting.said = []; s.meeting.log = []; s.meeting.defended.length = 0; return s.meeting; } };
+}
+const talk = (s, t = 8) => { for (let i = 0; i < t / 0.05; i++) s.stepMeeting(0.05); return s.meeting.log.map((l) => l[2]); };
+test('na „byl jsem v…“ odpoví svědek: pravdu potvrdí, lež vyvrátí, jen jednou za poradu', () => {
+  const roles = ['crew', 'crew', 'crew', 'sab', 'crew', 'crew'];
+  let { s, meet } = meetSim(roles);
+  const here = s.room(s.ps[0]), other = d.byId[d.STATIONS[5].area].name;
+  s.ps[1].seen.p0 = { t: s.time, room: here };
+  let m = meet(); s.ps[2].sus.p0 = 30;
+  s.chat('p0', 'Byl jsem tady: ' + here + '.');
+  ok(talk(s).some((t) => t.startsWith('Sedí to. R0')), 'svědek nepotvrdil');
+  eq(s.ps[2].sus.p0, 18);
+  ({ s, meet } = meetSim(roles));
+  s.ps[1].seen.p0 = { t: s.time, room: here };
+  m = meet();
+  s.chat('p0', 'Byl jsem tady: ' + other + '.');
+  s.chat('p0', 'Byl jsem tady: ' + other + '.');
+  const log = talk(s);
+  eq(log.filter((t) => t === 'To nesedí! R0 byl tady: ' + here + '.').length, 1);
+  ok(s.ps[2].sus.p0 >= 20 && m.claims.length === 1);
+  // Nikdo ho neviděl, nebo ho viděl jen sabotér: ticho
+  ({ s, meet } = meetSim(roles)); s.ps[3].seen.p0 = { t: s.time, room: here }; meet();
+  s.chat('p0', 'Byl jsem tady: ' + other + '.');
+  eq(talk(s, 3).length, 1);
+  // Kdo v místnosti opravdu chvíli byl, toho nikdo neobviní
+  ({ s, meet } = meetSim(roles)); s.rec.hist[3][1][0] = other; s.ps[1].seen.p0 = { t: s.time, room: here }; meet();
+  s.chat('p0', 'Byl jsem tady: ' + other + '.');
+  eq(talk(s, 3).length, 1);
+});
+test('na „kde“ odpoví oslovený bot, posádka vždy pravdu, a zhaslí ani opakování nic nespustí', () => {
+  for (let i = 0; i < 20; i++) {
+    const { s, meet } = meetSim(['crew', 'crew', 'crew', 'sab', 'crew', 'crew'], i % 2 === 0);
+    s.rng = seeded(i * 91 + 7);
+    const truth = s.room(s.ps[1]), m = meet();
+    s.ps[1].look.name = 'Šroubek'; s.ps[2].look.name = 'Kotva';
+    s.chat('p0', 'Kde jsi byl, Šroubku?');
+    s.chat('p0', 'kde jsi byl sroubek');
+    eq(m.told, ['p1']);
+    const said = talk(s).slice(2);
+    eq(said, ['Byl jsem tady: ' + truth + '.']);
+    s.ps[0].alive = false;
+    const n = m.said.length; s.chat('p0', 'kde jste byli?');
+    eq(m.said.length, n, 'zhaslý mluví s boty');
+  }
+  const { s, meet } = meetSim(['crew', 'crew', 'crew', 'sab', 'crew', 'crew']); const m = meet();
+  for (let i = 0; i < 9; i++) s.chat('p0', 'kde kdo byl?');
+  ok(m.told.length <= 4 && m.said.length <= 12, 'boti zahltí chat');
+  ok(!/told|claims|guessed|defended/.test(JSON.stringify(s.slow('p0'))), 'pohled prozrazuje pomocná data');
+});
+test('na „kdo“ řekne bot svůj největší tip, ale neprozradí role', () => {
+  const { s, meet } = meetSim(['crew', 'crew', 'crew', 'sab', 'crew', 'crew']); meet();
+  for (const p of s.ps) p.sus = {};
+  s.ps[1].sus.p2 = 40;
+  s.chat('p0', 'Kdo to byl?'); s.chat('p0', 'Kdo to byl?');
+  eq(talk(s).filter((t) => t === 'Nejvíc podezírám: R2.').length, 1);
+});
+test('ocenění: každý nejvýš jedno, až na konci kola a bez neznámých druhů', () => {
+  const s = makeSim(['crew', 'mech', 'crew', 'sab', 'crew', 'crew']);
+  s.sabReady = 0; s.sabotage('lights'); s.ability(s.ps[1]); s.time += 9; s.step(0.05);
+  eq(s.ps[1].fixes, 1, 'dron se počítá Mechanikovi');
+  s.finishTask(s.ps[0], s.ps[0].tasks[0]);
+  s.startMeeting(s.ps[2], null); s.vote(s.ps[2], 'p3'); s.vote(s.ps[3], 'p2'); s.vote(s.ps[4], 'p0');
+  eq(s.slow('p0').result, null);
+  s.meeting.left = 0; s.stepMeeting(0.05);
+  eq(s.ps.map((p) => p.hits), [0, 0, 1, 0, 0, 0]);
+  s.state = 'play'; s.end('crew', 'x');
+  const a = s.slow('p0').result.awards;
+  ok(a.some((q) => q[0] === 'p2' && q[1] === 'eye') && a.some((q) => q[0] === 'p1' && q[1] === 'fix') && a.some((q) => q[0] === 'p0' && q[1] === 'work'));
+  eq(new Set(a.map((q) => q[0])).size, a.length);
+  for (const [, kind, n] of a) ok(cfg.awardText(kind, n), 'neznámé ocenění ' + kind);
+  for (const bad of [['__proto__', 1], ['work', NaN], ['work', 1e9], [{}, 1], ['work', '5']]) eq(cfg.awardText(...bad), '');
+  eq([1, 3, 7].map((n) => cfg.awardText('work', n)), ['Dříč: 1 úkol', 'Dříč: 3 úkoly', 'Dříč: 7 úkolů']);
+});
+test('denní výzva: platné nastavení, každý den jiná a každá se dá dohrát', () => {
+  const names = Array.from({ length: cfg.DIVES.length }, (_, i) => cfg.dailyDive(20000 + i).name);
+  eq(new Set(names).size, cfg.DIVES.length);
+  for (const [name, , set] of cfg.DIVES) { const c = cfg.cleanSettings(set); for (const k in set) eq(c[k], set[k], name + ' ' + k); }
+  for (const bad of [NaN, -3, 'x', undefined, 1e12]) ok(cfg.dailyDive(bad).name);
+  for (let i = 0; i < cfg.DIVES.length; i++) {
+    const room = new Room(() => {}, cfg.dailyDive(i).settings, seeded(i * 77 + 5));
+    room.join('me', { name: 'Ty' }, true);
+    ok(room.startNow(), 'nejde spustit ' + cfg.dailyDive(i).name);
+    for (let n = 0; room.sim.state !== 'end' && n < 60000; n++) room.tick(0.05);
+    ok(room.sim.result, 'nedohrálo se ' + cfg.dailyDive(i).name);
+  }
+});
+
 console.log('Přehrání kola');
 const rpOf = (msgs) => (msgs || []).filter((m) => m.t === 'rp');
 // Rozešle všechny části přehrání (jedna za tik)
