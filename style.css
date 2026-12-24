@@ -942,3 +942,10 @@ body:has(#coach:not([hidden])) #toasts { top: 290px; }
   .vote > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
   #meeting #meet-tip { margin-bottom: 6px; padding: 4px 8px; font-size: 12px; }
 }
+/* Úzký mobil: popisek přezdívky nad políčkem, jinak by menu přetékalo doprava */
+@media (max-width: 360px) {
+  .menu-card { padding-left: 22px; padding-right: 22px; }
+  .menu-card h1 { font-size: 46px; }
+  #namefield { flex-wrap: wrap; gap: 6px; }
+  #namefield input { flex: 1 1 100%; width: 100%; min-width: 0; }
+}
