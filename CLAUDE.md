@@ -196,8 +196,8 @@ node tests/run.js
 ## Supabase a Vercel
 
 - **Do hry patří jen `sb_publishable_…` klíč.** Tajný klíč nikdy nedávej do souborů ani do chatu.
-  Data chrání jen práva v `supabase/schema.sql`. Novou tabulku vždy založ s RLS a výslovnými `grant`.
-- Změny databáze napiš do `schema.sql` (nebo nové migrace) a zkontroluj je přes poradce bezpečnosti.
+  Data chrání jen práva v `supabase/migrations/`. Novou tabulku vždy založ s RLS a výslovnými `grant`.
+- Změny databáze napiš jako novou migraci a zkontroluj je přes poradce bezpečnosti.
 - Po změně skriptů v `index.html`, adres knihoven nebo adresy Supabase spusť
   `node tools/vercel-config.js`. Jinak prohlížeč skript zablokuje a test selže.
 - Výsledky kol, skeny a fotky posílá klient. **Statistiky ani sbírka nejsou důkaz.** Databáze
@@ -211,7 +211,7 @@ node tests/run.js
 - **Nahrání nové verze** (ve složce `hlubina9`, po testech a se souhlasem uživatele):
   `npx --yes vercel@68.2.0 deploy --prod --yes`
 
-**Přihlášení přes Kamosféru:** Kamosféra (Supabase projekt `zwgvspvgtfpjoolvvfxc`, kód v `C:\dev\kamosfera\kamosfera-main`) je OAuth 2.1 server. Hra je u ní zaregistrovaná jako klient a v Supabase hry je poskytovatel `custom:kamosfera` (tajný klíč klienta je jen v nastavení Supabase, nikdy v souborech). Token hry smí v Kamosféře jen do `hra_profil()` (přezdívka, body, kámoši), hlídá to migrace Kamosféry `20261210100000_prihlaseni_pro_hry.sql`. Veřejné údaje Kamosféry jsou v `cloud-config.js` (`kamosfera`), CSP je přidává `tools/vercel-config.js`.
+**Přihlášení přes Kamosféru:** Kamosféra (Supabase projekt `zwgvspvgtfpjoolvvfxc`, kód v repozitáři `jakub10/kamosfera`) je OAuth 2.1 server. Hra je u ní zaregistrovaná jako klient a v Supabase hry je poskytovatel `custom:kamosfera` (tajný klíč klienta je jen v nastavení Supabase, nikdy v souborech). Token hry smí v Kamosféře jen do `hra_profil()` (přezdívka, body, kámoši), hlídá to migrace Kamosféry `20261210100000_prihlaseni_pro_hry.sql`. Veřejné údaje Kamosféry jsou v `cloud-config.js` (`kamosfera`), CSP je přidává `tools/vercel-config.js`.
 
 ## Na co si dát pozor
 
@@ -303,6 +303,6 @@ node tests/run.js
   Zprávy z místnosti (`Sim.say`) dostanou ikonu podle tabulky `SAYS`.
 - **Soukromí:** nepřidávej analytiku ani další sběr dat. Co se ukládá, musí odpovídat `privacy.html`.
   Na zveřejnění hry a změny v Supabase se vždy zeptej.
-- Složka je v gitu (větev `main`). Po každém kroku, který funguje, udělej commit s jasnou anglickou zprávou.
+- Složka je v gitu (větev `main`). **Repozitář na GitHubu je veřejný**, nepatří do něj klíče ani popis neopravených děr (`audit/` je v `.gitignore`). Po každém kroku, který funguje, udělej commit s jasnou anglickou zprávou.
   Hotová videa (`serial/vystup`) v gitu nejsou, jsou moc velká. Původní hru mimo `hlubina9/`
   měň jen tehdy, když o to uživatel požádá.
