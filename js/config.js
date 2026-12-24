@@ -105,7 +105,7 @@
   // Dnešní výzva: každý den jiná hra s boty, pro všechny stejná (podle data). Splní se výhrou.
   const DIVES = [
     ['Bleskový ponor', 'Všichni běhají jako o závod a sabotér dlouho nečeká.', { speed: 1.5, tasks: 6, killCd: 20 }],
-    ['Dva stíny', 'V deseti robotech se schovávají dva sabotéři.', { saboteurs: 2, fillTo: 10, tasks: 6, killCd: 40 }],
+    ['Dva stíny', 'V deseti robotech se schovávají dva sabotéři.', { saboteurs: 2, fillTo: 10, tasks: 6, killCd: 55 }],
     ['Kalná voda', 'Boti vidí jen na pár metrů, takže svědků bude málo.', { botSight: 6, tasks: 7, killCd: 35 }],
     ['Velký úklid', 'Stanice je hodně rozbitá: každý má deset úkolů.', { tasks: 10, killCd: 40 }],
     ['Hon v hlubině', 'Na schovávanou: Lovce znáš, ale uteč mu.', { mode: 1, timeLimit: 180, fillTo: 8 }],

@@ -11,7 +11,7 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
    nikdy výsledek. Nová akce = kontrola v `Sim.input()` + test, že ji nejde zneužít.
 3. **Neposílej nic navíc.** `slow(id)` a `fast(id)` obsahují jen to, co daný hráč smí vědět.
    Role, hlasy, zhaslé roboty a přeludy nesmí prozradit ani název pole nebo události.
-4. **Data ze sítě jsou nedůvěryhodná na obou stranách.** Používej `cleanText`, `cleanLook`
+4. **Data ze sítě jsou nedůvěryhodná na obou stranách.** Používej `cleanText`, `cleanChat` (chat), `cleanLook`
    a `cleanSettings`, u čísel `Number.isFinite` a u klíčů z cizích dat `Object.hasOwn`.
 5. **Text od hráčů vypisuj jen přes `textContent`**, ne přes `innerHTML`.
 6. **Žádné smajlíky (emoji).** Všude se používají ikony z `icons.js`: v HTML `<i data-ic="jméno">`,
@@ -45,8 +45,10 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
 | `js/robots.js` | 3D roboti a zvuky | ✓ | – |
 | `js/cutscene.js` | 3D scéna po zhasnutí (dva roboti v kulise chodby) | ✓ | – |
 | `js/minigames.js` | minihry | ✓ | – |
+| `js/guide.js` | První ponor: kroky výuky (`STEPS`) a nastavení výukového kola. Trenér v `game.js` (`startCoach`) mluví s `room.sim` přímo, protože výuka běží jen v sólu | ✓ | – |
 | `js/game.js` | ovládání, obrazovky, vykreslování, okno přehrání kola | ✓ | – |
 | `tests/run.js` | testy pravidel, bezpečnosti, webu, databáze a celých zápasů | – | ✓ |
+| `tests/zatez.js` | zátěžový test: tisíce náhodných kol ve třech vláknech (`node tests/zatez.js 1000`), chybné kolo zopakuje `node tests/zatez.js 1 ČÍSLO` | – | ✓ |
 | `supabase/migrations/*.sql` | tabulky, práva (RLS) a funkce, spouštějí se po pořadí | – | – |
 | `supabase/catalog.sql` | ceny a pravidla z `catalog.js` (vytváří nástroj, ručně neupravovat) | – | – |
 | `supabase/test-odmeny.sql` | zkouška odměn nanečisto (vše se vrátí zpět) | – | – |
@@ -124,6 +126,16 @@ podle otisku a `useMap` ji načte při startu kola. 3D: `world.loadMap()` postav
 (výchozí stanice je v `groups.base` a schová se), `sea.loadMap()` přepočítá okna. Kola na vlastní mapě se neukládají.
 Zveřejnění a hodnocení: migrace `004_mapy.sql` (jen funkce, tabulky jsou zavřené), v `cloud.js` `maps`, `getMap`,
 `publishMap`, `rateMap`, `deleteMap`.
+
+**Odpověď bota na poradě:** `Sim.answer` (`sim.js`) hledá ve větě slova bez diakritiky. Každý druh odpovědi jen jednou za poradu
+(`claims`, `told`, `guessed`), jinak by se dal chat zahltit. Bot smí říct jen to, co sám viděl (`seen`), nikdy ne roli. Rychlé věty kreslí `drawPhrases` v `game.js`;
+věta o místě musí zůstat ve tvaru, který pozná `claimedRoom`.
+
+**Dnešní výzva:** řádek do `DIVES` v `config.js`. Počet řádků nesmí být násobek 7 (den se násobí sedmi), test hlídá, že se dny neopakují a každá výzva se dohraje.
+
+**Ocenění:** řádek do `AWARDS` v `config.js` a do `Sim.awards()`. Posílají se v `result.awards` až po konci kola.
+
+**Sprosté slovo do filtru:** kousek do `RUDE` v `config.js` (bez diakritiky a zdvojených písmen). Test hlídá, že nezakryje běžné texty hry.
 
 **Nastavení:** stačí řádek v `SETTINGS`, ovládání se vytvoří samo. Hodnotu čti
 z `this.cfg`. Hodnoty ano/ne se teď vypisují zvlášť podle klíče `reveal` v `paintSettings()`.
@@ -237,7 +249,10 @@ node tests/run.js
   - InstancedMeshe nesdílí jeden tvar (`H9.shareGeo`) a materiál nekreslí InstancedMesh i obyčejný díl zároveň:
     three.js by jinak každý snímek přenastavoval kreslení. Prázdný InstancedMesh schovej (`visible = false`),
   - kolize pro boty a navigaci (`blocked` v `data.js`) se volají statisíckrát, drž je bez nových objektů a `Math.hypot`,
-  - `adaptQuality` sníží kvalitu po dvou špatných měřeních (i při pěkné grafice) a po klidné chvíli ji vrací,
+  - `adaptQuality` sníží kvalitu po dvou špatných měřeních (i při pěkné grafice) a po klidné chvíli ji vrací. Stupeň si pamatuje (`hlubina9-stupen`)
+    a příště začne o jeden lépe,
+  - při poradě, na konci a při přehrání se stanice za oknem kreslí jen každý třetí snímek (`covered` ve `frame()`),
+  - změřeno 25. 12. 2026 na HD 4400: z 31 ms snímku je 22 ms osvětlování pixelů, tvary a JavaScript 10 ms, záře ani `backdrop-filter` skoro nic,
   - chyby v shaderech se hlásí jen s `#shadery` v adrese (kontrola brzdí start).
 - **Vzhled 3D světa:** cílem je tmavý odřený kov jako rámy oken (`img/okno-*`), ne čisté tvary z 3D programu.
   - Světlo: tlumené modré z moře (`hemi`), teplé jen pod lampami (`WARM`). Záře je slabá, ať z robotů nedělá mlhu.

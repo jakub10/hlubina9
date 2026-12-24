@@ -35,6 +35,13 @@ a převzetí místnosti jiným hostitelem.
 4. **Kolo:** ukáže se role, pak úkoly, schopnosti, sabotáže a porady.
 5. **Konec:** výsledek a role všech, vítězové mají pohár. Hostitel vrátí všechny do přípravny.
 
+## 3b. První ponor a dnešní výzva
+
+- **První ponor** (tlačítko v menu, svítí, dokud ho hráč nezkusí): klidné kolo s pěti roboty, které krok za krokem naučí chodit, najít a splnit úkol,
+  otevřít mapu, opravit sabotáž a svolat poradu. Hráč je vždy v posádce a sabotér zatím nezhasíná. Pak se dohraje jako běžné kolo. Do statistik se nepočítá, jde přeskočit.
+- **Dnešní výzva:** každý den jiné kolo s boty, pro všechny stejné (12 druhů, vybírá datum). Splní se výhrou, prohranou jde hned zopakovat.
+  V prohlížeči se pamatuje jen poslední splněný den a celkový počet. Vynechaný den nic nebere.
+
 ## 4. Role
 
 | Role | Tým | Co umí |
@@ -105,6 +112,11 @@ Kliknutím jde přeskočit.
   Posádka mluví pravdu. Sabotér, který byl v místnosti útoku, to napůl přizná a napůl zalže. Když ho tam
   někdo viděl, řekne „To nesedí!“ a ostatní boti lháři přestanou věřit.
 - **Běh** spotřebovává energii. Hlídá ji klient, hostitel hlídá nejvyšší rychlost.
+- **Boti poslouchají chat:** na „byl jsem v…“ odpoví svědek („Sedí to“ nebo „To nesedí!“), na „kde jsi byl, Šroubku?“ odpoví
+  oslovený bot (posádka pravdu, sabotér může zalhat) a na „kdo to byl?“ řekne bot svůj největší tip. Každá odpověď padne za poradu jednou.
+- **Rychlé věty:** na poradě jde mluvit i klepnutím (kde jsem byl, zeptat se robota, kdo to byl…). Místnosti, kterými hráč opravdu prošel, jsou zlaté.
+- **Ocenění na konci kola:** Detektiv (správné hlasy), Opravář, Jiskra (zhasnutí), Perlař, Dříč (úkoly) a Poutník (ušlé metry).
+  Každý robot má nejvýš jedno. Jsou jen pro radost, neukládají se a nejsou za ně bubliny.
 - **Když hráč odejde z kola,** převezme jeho robota autopilot.
 
 ## 5b. Přehrání kola
@@ -211,6 +223,7 @@ Rozsahy a výchozí hodnoty jsou jen v `js/config.js`.
 | Změna nastavení nebo vyhození hráče | Jsou to funkce hostitele, zpráva po síti pro ně neexistuje. |
 | Zahlcení | Limit zpráv, čekajících spojení, hráčů, délky textu a četnosti chatu. |
 | Vložení HTML do jména nebo chatu | Text se čistí a vypisuje jen přes `textContent`. |
+| Nadávky a osobní údaje v chatu | `cleanChat` je zakryje u hostitele i u každého hráče, sprostá přezdívka se změní na „Robot“, hráče jde ztlumit. |
 | Podvržené knihovny | Pevné verze, kontrolní otisk (SRI) a CSP na Vercelu. |
 | Cizí účet nebo výsledky | RLS: každý vidí a mění jen svůj profil, výsledky jen přes kontrolovanou funkci. |
 | Odposlech spojovacího kanálu | Nabídky spojení jsou šifrované klíčem jen pro hostitele a hráče. |
@@ -221,7 +234,8 @@ Rozsahy a výchozí hodnoty jsou jen v `js/config.js`.
 - **Minihru nebo energii na běh jde v upraveném klientovi obejít.** Místo, nejkratší čas
   a nejvyšší rychlost hostitel hlídá dál.
 - **Hráči mohou navzájem zjistit svou IP adresu.** Hra na to v menu upozorňuje.
-- **Chat nemá filtr nevhodných slov.** Hra je určená pro lidi, kteří se znají.
+- **Filtr chatu není neprůstřelný.** Zakryje běžná sprostá slova česky, slovensky a anglicky (i „k0k0t“ a „k u r v a“), telefon, e-mail a odkaz.
+  Kdo chce, najde způsob, jak ho obejít. Proto jde každého hráče ztlumit (v přípravně a v menu kola) a hostitel ho může z přípravny vyhodit.
 - **Three.js se načítá z unpkg bez SRI.** CSP povoluje jen pevnou verzi, ale lepší by bylo mít knihovny u hry.
 - **Kdo zná kód, může se vydávat za hostitele** pro nově připojené. Kód proto posílej jen kamarádům.
 - **Bez vlastního SMTP** posílá Supabase jen málo ověřovacích e-mailů a jen členům týmu projektu.
@@ -240,6 +254,8 @@ Rozsahy a výchozí hodnoty jsou jen v `js/config.js`.
 - [x] Host nezmění nastavení, neteleportuje se a nedostane cizí role.
 - [x] Po odchodu hráče kolo pokračuje.
 - [x] Simulované zápasy všech předvoleb skončí a boti nechodí zdí.
+- [x] `node tests/zatez.js 3000`: tisíce kol s náhodným nastavením, hráči, kteří hrají i zlobí, a kontrolou, že nic neprozradí role.
+- [x] První ponor a Dnešní výzva v prohlížeči, porada na počítači i na mobilu (320 × 568, 390 × 844, 568 × 320, 844 × 390).
 - [x] Šifrované spojování ve dvou kartách včetně CSP, špatného kódu, zahlcení a odchodu hostitele
   (se zkušebním kanálem místo Supabase).
 - [x] Spojení přes skutečný Supabase a celé online kolo na hlubina9.vercel.app (dvě karty, jeden počítač).

@@ -2035,7 +2035,9 @@
   function frame(now, force) {
     if (session && session.beat) session.beat();
     const dt = Math.min(0.1, (now - last) / 1000 || 0.016);
-    adaptQuality(now - last);
+    // Porada, konec kola a přehrání zakrývají skoro celou obrazovku: stanice za nimi se kreslí jen každý třetí snímek
+    const covered = !cut.on && force !== true && ['meeting', 'end', 'replay'].some((id) => !$(id).hidden);
+    if (covered) qTime = qFrames = 0; else adaptQuality(now - last);
     last = now;
     if (!innerWidth || !innerHeight) return;
     if (S) { updateScene(dt, now); placeCamera(); } else {
@@ -2064,13 +2066,14 @@
     drawItems(game ? list(F.it, 30) : [], now);
     torch.intensity = game && torchOn ? (sab === 'lights' ? 60 : 12) : 0;
     if (cut.on) stepZapped(dt); else world.update(dt, camera.position);
+    if (covered && ++coveredN % 3) return;
     if (S && force !== true && starving()) return;   // force: měření kreslí bez přestávky
     const show = cut.on ? cut : stage;
     composer.passes[0].scene = show.scene; composer.passes[0].camera = show.camera;
     bloom.enabled = QUALITY[qLevel][1];
     composer.render();                                       // i bez záře: hrany vyhladí poslední průchod (viz antialias)
   }
-  let last = 0, stage = null;     // stage = co se kreslí běžně (scéna hry a její kamera)
+  let last = 0, coveredN = 0, stage = null;     // stage = co se kreslí běžně (scéna hry a její kamera)
 
   // =================== ovládání ===================
   function releaseMouse() {
@@ -2259,10 +2262,13 @@
     restoreMod();
     // Pěkná grafika = začíná se září a zjednoduší se, jen když by se hra opravdu sekala.
     // Vypnutá = začíná bez záře a kvalita se přizpůsobuje výkonu.
-    const setFancy = (on) => { fancy = on; qLevel = on ? 1 : 3; qTime = qFrames = qGood = qBad = 0; qWait = 5; resize(); };
+    // Naposledy zvládnutý stupeň si hra pamatuje a začne o jeden lépe: slabý notebook se na začátku neseká
+    // a zhoršení kvůli jinému programu se časem samo opraví. Ruční přepnutí začíná od začátku.
+    const setFancy = (on, known = 0) => { fancy = on; qLevel = Math.max(on ? 1 : 3, Math.min(QUALITY.length - 1, known) - 1); qTime = qFrames = qGood = qBad = 0; qWait = 5; resize(); };
     $('quality').checked = store.get('quality') !== false;
-    setFancy($('quality').checked);
-    $('quality').addEventListener('change', (e) => { store.set('quality', e.target.checked); setFancy(e.target.checked); });
+    const known = store.get('stupen');
+    setFancy($('quality').checked, Number.isInteger(known) ? known : 0);
+    $('quality').addEventListener('change', (e) => { store.set('quality', e.target.checked); store.set('stupen', 0); setFancy(e.target.checked); });
     // Na malé nebo dotykové obrazovce by seznam úkolů zakryl joystick
     if (window.matchMedia('(max-width: 700px), (pointer: coarse)').matches) $('tasks').open = false;
   }
@@ -2295,10 +2301,12 @@
     qGood = fps > 54 ? qGood + 1 : 0;
     if (qBad >= 2 && qLevel < QUALITY.length - 1) {
       qLevel++; qBad = qGood = 0;
+      store.set('stupen', qLevel);
       qWait = Math.min(60, qWait * 2);
       resize();
     } else if (qGood >= qWait && qLevel > best) {
       qLevel--; qBad = qGood = 0;
+      store.set('stupen', qLevel);
       resize();
     }
   }
