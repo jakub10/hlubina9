@@ -10,3 +10,6 @@ serial/vystup
 node_modules
 Claude outputs
 *.log
+
+# Audit popisuje bezpečnostní díry: nikdy do gitu ani na web
+/audit/
