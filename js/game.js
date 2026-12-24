@@ -29,6 +29,9 @@
   let qLevel = 1, qTime = 0, qFrames = 0, qGood = 0, qBad = 0, qWait = 5, qLock = false, fancy = true;
 
   let session = null;            // { room (jen hostitel), online, send, kick, close }
+  let special = null;            // zvláštní kolo s boty: { kind: 'guide' | 'daily', name, settings }
+  const muted = new Set();       // ztlumení hráči: jejich chat se tu neukáže (jen v tomhle prohlížeči, do odchodu z místnosti)
+  let places = [];               // místnosti, kudy jsem teď prošel (nabídka rychlých vět na poradě)
   let connecting = false;
   let people = 1;                // kolik lidí bylo v přípravně před kolem
   let sea = null, haul = { scans: 0, photos: 0 }, roundT = 0, scan = null, aimed = null, nick = null, rareSeen = null;
@@ -125,15 +128,16 @@
     const saved = store.get('settings');
     return saved && typeof saved === 'object' && !H9.rooms.agreed() ? { ...saved, public: 0 } : saved;
   }
-  async function hostGame(online) {
+  async function hostGame(online, dive = null) {
     let link = null;
     const room = new H9.Room((id, m) => {
       if (id === 'host') receive(m.t === 's' ? JSON.parse(JSON.stringify(m)) : m);
       else if (link) link.send(id, m);
-    }, roomSettings());
+    }, dive ? dive.settings : roomSettings());
+    special = dive;
     room.join('host', wearable(look), true);
-    room.setMod(modForRoom());
-    room.setMap(H9.maps.active());
+    // Zvláštní kolo se hraje na výchozí stanici a bez módu
+    if (!dive) { room.setMod(modForRoom()); room.setMap(H9.maps.active()); }
     if (online) {
       link = await H9.net.host(room, (t) => toast(t, 'link'));
       room.code = link.code;
@@ -147,7 +151,85 @@
       kick: (id) => link && link.kick(id),
       close() { ticker.stop(); if (online) H9.rooms.beat(null); if (link) link.close(); H9.mods.stopAll(); },
     };
+    if (dive) startDive();
     room.tick(0.3);
+  }
+  // ---------- první ponor (guide.js) a dnešní výzva ----------
+  const today = () => { const t = new Date(); return Math.floor((t.getTime() - t.getTimezoneOffset() * 60000) / 864e5); };
+  const dailyState = () => { const s = store.get('daily'); return { day: s && num(s.day) ? s.day : 0, total: s && num(s.total) ? Math.max(0, Math.floor(s.total)) : 0 }; };
+  function paintDives() {
+    const s = dailyState(), won = s.day === today();
+    $('dailyname').replaceChildren(...(won ? [H9.icon('check')] : []), document.createTextNode(cfg.dailyDive(today()).name));
+    $('b-daily').title = cfg.dailyDive(today()).desc + (won ? ' Dnes máš splněno.' : '') + (s.total ? ' Splněno výzev: ' + s.total + '.' : '');
+    $('b-guide').classList.toggle('hot', !store.get('guided'));
+  }
+  const startGuide = () => connect(() => hostGame(false, { kind: 'guide', name: 'První ponor', settings: H9.guide.SETTINGS }), '');
+  const startDaily = () => connect(() => hostGame(false, { kind: 'daily', day: today(), ...cfg.dailyDive(today()) }), '');
+  // Zvláštní kolo přeskočí přípravnu. Ve výuce je hráč vždy v posádce a sabotér čeká, až ho trenér pustí.
+  function startDive() {
+    const room = session.room, guide = special.kind === 'guide';
+    people = 1;
+    room.forcedRole = guide ? 'crew' : null;
+    room.startNow();
+    room.forcedRole = null;
+    if (guide) { room.sim.sabReady = 1e9; for (const p of room.sim.sabs()) p.killCd = H9.guide.HOLD; }
+  }
+  // Trenér mluví s kolem přímo, protože výuka běží vždy jen u hostitele a bez dalších lidí
+  function startCoach() {
+    const sim = session.room.sim;
+    H9.guide.start({
+      goTask() { goalSeen = []; nextGoal(); },
+      goBell() { setGoal('bell'); },
+      sabotage() { sim.sabReady = 0; if (sim.sabotage('noise')) sim.sab.fixers = []; sim.sabReady = 1e9; },
+      release() {
+        if (goal === 'bell') setGoal(null);
+        sim.sabReady = sim.time + 25;
+        for (const p of sim.sabs()) if (p.killCd > 30) p.killCd = 12;
+        if (sim.sab && !sim.sab.fixers.length) sim.sab.fixers = sim.others().filter((p) => p.bot).slice(0, 2).map((p) => ({ id: p.id, at: sim.time }));
+      },
+    }, performance.now() / 1000, touch());
+  }
+  let walked = 0, sawMap = false;
+  function stepCoach() {
+    if (!H9.guide.on) return;
+    const tasks = myTasks();
+    if (!$('map').hidden) sawMap = true;
+    H9.guide.step({
+      walked, map: sawMap && $('map').hidden, done: list(you().done, 10).length, alive: you().alive,
+      atTask: tasks.some((s) => near(me, s, 1.7) && !you().done.includes(s.id)),
+      sab: !!(F && F.sb), meeting: S.game.state === 'meeting',
+    }, performance.now() / 1000, touch());
+    if (H9.guide.learned) store.set('guided', true);
+    $('meet-tip').hidden = !H9.guide.on;
+  }
+  // Text na konci zvláštního kola
+  function endDive(won) {
+    const box = $('end-dive');
+    box.hidden = !special;
+    if (!special) return;
+    if (special.kind === 'guide') {
+      store.set('guided', true);
+      box.textContent = 'První ponor máš za sebou! Teď zkus hru s boty nebo Dnešní výzvu.';
+    } else {
+      const s = dailyState(), first = won && s.day !== special.day;
+      if (first) store.set('daily', { day: special.day, total: s.total + 1 });
+      const total = dailyState().total;
+      box.textContent = won ? 'Dnešní výzva „' + special.name + '“ splněna! Celkem ' + total + '. Zítra bude nová.' : 'Výzva „' + special.name + '“ zatím odolala. Zkus ji ještě jednou!';
+    }
+  }
+  // Tlačítko na konci: prohranou výzvu hned zopakuje, jinak vrátí do přípravny s vlastním nastavením hráče
+  function playAgain() {
+    if (!amHost()) return;
+    const room = session.room, again = special && $('again').dataset.again;
+    room.toLobby();
+    if (!again && special) {
+      special = null;
+      room.setSettings({ ...cfg.cleanSettings({}), ...roomSettings() });
+      room.setMod(modForRoom());
+      room.setMap(H9.maps.active());
+    }
+    room.tick(0.3);
+    if (again) { startDive(); room.tick(0.3); }
   }
   const modForRoom = () => H9.mods.forRoom((text) => toast(text, 'warn', 'bad'));
 
@@ -218,13 +300,14 @@
     if (connecting || session) return;
     if (await mayGoOnline()) connect(fn, text);
   }
+  const MENU_PLAY = ['solo', 'create', 'join', 'b-guide', 'b-daily'];      // zapnou se, až je hra načtená
   async function connect(fn, text) {
     if (connecting || session) return;
     connecting = true;
     snd.unlock();
     saveName($('name').value);
     $('menumsg').textContent = text;
-    ['solo', 'create', 'join'].forEach((id) => { $(id).disabled = true; });
+    MENU_PLAY.forEach((id) => { $(id).disabled = true; });
     try {
       await fn();
       $('menumsg').textContent = '';
@@ -232,11 +315,15 @@
       leave(err && err.message ? err.message : 'Spojení se nepovedlo.');
     }
     connecting = false;
-    ['solo', 'create', 'join'].forEach((id) => { $(id).disabled = false; });
+    MENU_PLAY.forEach((id) => { $(id).disabled = false; });
   }
   function leave(message) {
     if (session) session.close();
     session = null;
+    H9.guide.stop();
+    special = null;
+    muted.clear();
+    paintDives();
     S = F = null;
     closeDialogs();
     hideZapped();
@@ -314,6 +401,7 @@
         $('reveal').hidden = true;
         $('meeting').hidden = false;
         $('meetchat').querySelector('input').value = '';
+        drawPhrases('');
       }
       drawMeeting();
     } else $('meeting').hidden = true;
@@ -532,7 +620,10 @@
     buildActions();
     taskSig = '';
     goal = null; goalSeen = [];
-    showRole();
+    places = []; walked = 0; sawMap = false;
+    $('meet-tip').hidden = true;
+    if (special && special.kind === 'guide') startCoach(); else showRole();
+    if (special && special.kind === 'daily') toast(special.name + ': ' + special.desc, 'star', 'gold');
   }
   // Velká karta s rolí: na začátku kola a znovu po klepnutí na roli. Jen text, v kole nic nemění.
   let roleT = 0;
@@ -561,12 +652,33 @@
     $('reveal').hidden = true;
     askLeave(false);
     paintSound();
+    paintMutes();
     $('pause').hidden = false;
     $('p-back').focus();
   }
   function paintSound() { $('p-sound').replaceChildren(H9.icon(snd.muted ? 'mute' : 'sound'), document.createTextNode(snd.muted ? 'Zapnout zvuk' : 'Vypnout zvuk')); }
+  // Ztlumení chatu: jen skuteční hráči (boti mají id bot0…), ne já
+  const otherPeople = () => S.roster.filter((p) => p.id !== S.you && !/^bot\d+$/.test(p.id));
+  function muteButton(p) {
+    const off = muted.has(p.id), b = H9.iconText('button', off ? 'mute' : 'sound', p.look.name, 'btn mute' + (off ? ' off' : ''));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', off);
+    b.setAttribute('aria-label', (off ? 'Zapnout chat hráče ' : 'Ztlumit chat hráče ') + p.look.name);
+    b.onclick = () => {
+      if (off) muted.delete(p.id); else muted.add(p.id);
+      snd.click();
+      if (inLobby()) drawLobby(); else { paintMutes(); if (S.game.state === 'meeting') drawMeeting(); }
+    };
+    return b;
+  }
+  function paintMutes() {
+    const others = otherPeople();
+    $('p-mute').hidden = !others.length;
+    $('p-mute').lastElementChild.replaceChildren(...others.map(muteButton));
+  }
   function askLeave(ask) {
     $('p-main').hidden = ask;
+    if (ask) $('p-mute').hidden = true;
     $('p-sure').hidden = !ask;
     const others = !!(session && session.room && session.room.members.size > 1);
     $('p-text').textContent = !ask ? 'Hra mezitím běží dál.'
@@ -579,6 +691,9 @@
     closeDialogs();
     releaseMouse();
     const won = r.winner === 'solo' ? r.soloId === S.you : r.winner === mine;
+    H9.guide.stop();
+    endDive(won);
+    const awards = new Map(list(r.awards, 10).filter(Array.isArray).map((a) => [a[0], a]));
     $('end-title').replaceChildren(H9.icon(won ? 'trophy' : r.winner === 'draw' ? 'hand' : 'water', won ? 'big gold' : 'big'),
       document.createTextNode(won ? 'Vyhráváš!' : r.winner === 'draw' ? 'Remíza' : 'Tentokrát to nevyšlo'));
     $('end-text').textContent = cfg.cleanText(r.why, 120);
@@ -590,16 +705,21 @@
       if (winner) name.prepend(H9.icon('trophy', 'gold'));
       b.style.color = hex(info.color);
       li.append(name, b);
+      const a = awards.get(p.id), text = a ? cfg.awardText(a[1], a[2]) : '';
+      if (text) li.append(H9.iconText('small', cfg.AWARDS[a[1]][1], text, 'award'));
       return li;
     }));
+    const retry = !!special && special.kind === 'daily' && !won;
+    $('again').dataset.again = retry ? '1' : '';
     $('again').disabled = !session || !session.room;
-    $('again').textContent = session && session.room ? 'Zpět do přípravny' : 'Čeká se na hostitele…';
+    $('again').textContent = retry ? 'Zkusit výzvu znovu' : session && session.room ? 'Zpět do přípravny' : 'Čeká se na hostitele…';
     $('rp-open').hidden = !rpData;
     $('end-saved').textContent = '';
     const shown = session, round = { role: you().role, won, online: !!(session && session.online && people >= 2), ...haul };
     // Upravená hra (mód z „+ Kód“) se do statistik ani odměn nepočítá
     if (modName()) $('end-saved').textContent = 'Hrálo se s vlastním módem „' + modName() + '“, výsledek se neukládá.';
     else if (mapName()) $('end-saved').textContent = 'Hrálo se na vlastní mapě „' + mapName() + '“, výsledek se neukládá.';
+    else if (special && special.kind === 'guide') $('end-saved').textContent = 'Výukové kolo se do statistik nepočítá.';
     else H9.account.finished(round).then((text) => { if (session === shown && !$('end').hidden) $('end-saved').textContent = text; });
     $('end').hidden = false;
     if (won) snd.win(); else if (r.winner === 'draw') snd.draw(); else snd.lose();
@@ -847,14 +967,14 @@
   const amHost = () => !!(session && session.room);
   function drawLog(box, rows) {
     const stay = box.scrollHeight - box.scrollTop - box.clientHeight > 60;
-    box.replaceChildren(...list(rows, 24).filter(Array.isArray).map((l) => {
+    box.replaceChildren(...list(rows, 24).filter((l) => Array.isArray(l) && !muted.has(l[0])).map((l) => {
       const p = el('p', l[3] ? 'ghost' : l[0] ? '' : 'sys');
       if (l[0]) {
         const who = S.roster.find((q) => q.id === l[0]), b = el('b', '', cfg.cleanText(l[1], 12) + (l[3] ? ' (signál)' : ''));
         if (who) b.style.color = textHex(cfg.LOOK.color[who.look.color][1]);
         p.append(b);
       }
-      p.append(cfg.cleanText(l[2], 120));
+      p.append(cfg.cleanChat(l[2], 120));                    // hostitel mohl filtr vypnout, proto i tady
       return p;
     }));
     if (!stay) box.scrollTop = box.scrollHeight;
@@ -869,6 +989,12 @@
       dot.style.background = hex(cfg.LOOK.color[p.look.color][1]);
       const label = p.id === S.host ? H9.iconText('small', 'home', 'hostitel') : p.ready ? H9.iconText('small', 'check', 'připravený', 'ok') : el('small', '', 'chystá se');
       li.append(dot, el('span', '', p.look.name + (p.id === S.you ? ' (ty)' : '')), label);
+      if (p.id !== S.you) {
+        const b = muteButton(p);
+        b.classList.replace('btn', 'x');
+        b.replaceChildren(b.firstChild);
+        li.append(b);
+      }
       if (amHost() && p.id !== S.you) {
         const b = el('button', 'x');
         b.append(H9.icon('close'));
@@ -1121,6 +1247,40 @@
     $('meet-list').replaceChildren(...rows);
     $('skip').hidden = !canVote;
     drawLog($('meetchat').querySelector('.log'), m.log);
+  }
+
+  // Rychlé věty na poradě: na mobilu se špatně píše a boti na ně umí odpovědět (Sim.answer).
+  // menu: '' = věty, 'room' = kde jsem byl, 'who' = koho se ptám
+  let phraseT = 0;
+  function drawPhrases(menu) {
+    const chip = (text, fn, cls) => {
+      const b = el('button', 'chip' + (cls ? ' ' + cls : ''), text);
+      b.type = 'button';
+      b.onclick = () => { snd.click(); fn(); };
+      return b;
+    };
+    const say = (text) => () => {
+      const now = performance.now();
+      if (now < phraseT || !session) return;                 // hostitel bere nejvýš jednu zprávu za 0,8 s
+      phraseT = now + 900;
+      session.send({ t: 'chat', text });
+      drawPhrases('');
+    };
+    const back = chip('Zpět', () => drawPhrases(''), 'back');
+    let chips;
+    if (menu === 'room') {
+      const rooms = [...new Set(d.AREAS.filter((a) => (a.level === 0 || a.level === 1) && (a.type === 'room' || a.id === 'tunnel')).map((a) => a.name))];
+      const last = places.filter((n) => rooms.includes(n)).reverse();       // kde jsem opravdu byl, je první a zlaté
+      chips = [back, ...last.map((n) => chip(n, say('Byl jsem tady: ' + n + '.'), 'gold')), ...rooms.filter((n) => !last.includes(n)).map((n) => chip(n, say('Byl jsem tady: ' + n + '.')))];
+    } else if (menu === 'who') {
+      const alive = list((S.game.meeting || {}).alive, 10);
+      chips = [back, ...S.roster.filter((p) => p.id !== S.you && alive.includes(p.id)).map((p) => chip(p.look.name, say('Kde jsi byl, ' + p.look.name + '?')))];
+    } else {
+      chips = [chip('Byl jsem tady…', () => drawPhrases('room')), chip('Kde jsi byl…', () => drawPhrases('who')),
+        ...['Kdo to byl?', 'Nic jsem neviděl.', 'Věřte mi!', 'Souhlasím.', 'Raději nehlasujme.'].map((t) => chip(t, say(t)))];
+    }
+    $('phrases').replaceChildren(...chips);
+    $('phrases').scrollLeft = $('phrases').scrollTop = 0;
   }
 
   // =================== co jde zrovna udělat ===================
@@ -1487,7 +1647,8 @@
   }
   // Cesta k úkolu: hráč na něj klepne v seznamu, nebo mačká T (nejbližší, další, … a nakonec vypnout)
   let goal = null, goalSeen = [];
-  const goalStation = () => myTasks().find((s) => s.id === goal && !you().done.includes(s.id)) || null;
+  const bellSpot = () => ({ ...d.BELL, px: d.BELL.x, pz: d.BELL.z, area: d.areaAt(d.BELL.level, d.BELL.x, d.BELL.z), name: 'Zvon' });
+  const goalStation = () => goal === 'bell' ? bellSpot() : myTasks().find((s) => s.id === goal && !you().done.includes(s.id)) || null;
   function setGoal(id) {
     goal = id;
     if (!id) goalSeen = [];
@@ -1612,8 +1773,10 @@
       return;
     }
     drawTasks();
+    stepCoach();
     $('progress').firstElementChild.style.width = (num(F.pr) ? F.pr : 0) * 100 + '%';
     const roomName = (d.byId[d.areaAt(me.level, me.x, me.z)] || { name: '' }).name, roomSig = roomName + haul.scans + haul.photos;
+    if (roomName && S.game.state === 'play' && places[places.length - 1] !== roomName) places = [...places.filter((n) => n !== roomName), roomName].slice(-3);
     if ($('room').dataset.sig !== roomSig) {
       $('room').dataset.sig = roomSig;
       $('room').replaceChildren(el('span', '', roomName), H9.iconText('span', 'scan', haul.scans + '/' + RULES.scans_per_round, 'count'),
@@ -1771,6 +1934,7 @@
         if (stepT <= 0) { stepT = 1.5; if (inLobby() || you().alive) snd.step(); }
       }
     }
+    walked += speed * dt;
     if (energy <= 0) tired = true;
     if (!(keys.ShiftLeft || keys.ShiftRight) || tired || !speed) energy = Math.min(1, energy + dt / 6);
     if (energy > 0.35) tired = false;
@@ -2058,7 +2222,11 @@
     click('quit', () => leave());
     click('copy', copyInvite);
     click('b-invite', () => H9.account.openFriends());
-    click('again', () => { if (amHost()) { session.room.toLobby(); session.room.tick(0.3); } });
+    click('again', playAgain);
+    click('b-guide', startGuide);
+    click('b-daily', startDaily);
+    click('coach-skip', () => { store.set('guided', true); H9.guide.stop(); });
+    paintDives();
     click('rp-open', openReplay);
     click('rp-play', rpToggle);
     click('rp-close', closeReplay);
@@ -2304,7 +2472,7 @@
   function ready() {
     renderer.setAnimationLoop(frame);
     $('solo').textContent = 'Hrát s boty';
-    ['solo', 'create', 'join'].forEach((id) => { $(id).disabled = false; });
+    MENU_PLAY.forEach((id) => { $(id).disabled = false; });
 
     // Ladění a testy: jen s #debug v adrese
     if (/[#&]debug\b/.test(location.hash)) {

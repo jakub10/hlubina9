@@ -25,6 +25,10 @@
       <label class="field" id="namefield"><span>Přezdívka (ne celé jméno)</span><input id="name" maxlength="12" autocomplete="off" spellcheck="false"></label>
       <p id="playas" hidden></p>
       <button type="button" id="solo" class="btn primary wide" disabled>Načítám oceán…</button>
+      <div class="dives">
+        <button type="button" class="btn" id="b-guide" disabled><i data-ic="bulb"></i><span>První ponor<small>Naučím tě hrát</small></span></button>
+        <button type="button" class="btn" id="b-daily" disabled><i data-ic="star"></i><span>Dnešní výzva<small id="dailyname"></small></span></button>
+      </div>
       <div class="online">
         <button type="button" id="create" class="btn" disabled>Vytvořit online hru</button>
         <form id="joinform"><input id="code" maxlength="8" placeholder="KÓD" aria-label="Kód místnosti" autocomplete="off" spellcheck="false">
@@ -86,6 +90,7 @@
     <details id="tasks" open><summary>Úkoly <small class="pc">T = ukázat cestu</small><small class="mobil">klepni = cesta</small></summary><ul></ul></details>
     <div id="alert" role="alert" hidden></div>
     <div id="fixguide" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 L35 33 L20 25 L5 33 Z"/></svg><span></span></div>
+    <div id="coach" role="status" hidden><span></span><div><b></b><p></p></div><button type="button" class="btn" id="coach-skip">Přeskočit</button></div>
     <div id="actions"></div>
   </div>
   <div id="play" hidden>
@@ -131,8 +136,10 @@
   <section id="meeting" class="screen" role="dialog" aria-labelledby="meet-title" hidden>
     <div class="card wide"><header><h2 id="meet-title"></h2><b id="meet-time"></b><button type="button" class="btn" id="meet-menu"><i data-ic="gear"></i>Menu</button></header>
       <p id="meet-sub"></p>
+      <p id="meet-tip" hidden>Tady se mluví a hlasuje. Zeptej se botů rychlou větou, kde kdo byl. Komu nevěříš, tomu dej Hlas. Když si nejsi jistý, nehlasuj.</p>
       <div class="meet-cols"><div id="meet-list"></div>
         <div id="meetchat"><div class="log" aria-live="polite"></div>
+          <div id="phrases" role="group" aria-label="Rychlé věty"></div>
           <form class="chat"><input maxlength="100" placeholder="Napiš zprávu" aria-label="Zpráva" autocomplete="off"><button class="btn">Poslat</button></form></div></div>
       <button type="button" class="btn" id="skip">Nehlasovat pro nikoho</button></div>
   </section>
@@ -144,13 +151,14 @@
         <button type="button" class="btn" id="p-sound"></button>
         <button type="button" class="btn danger" id="p-leave"><i data-ic="door"></i>Odejít ze hry</button>
       </div>
+      <div id="p-mute" hidden><h3>Ztlumit chat hráče</h3><div></div></div>
       <div id="p-sure" hidden>
         <button type="button" class="btn primary" id="p-stay">Zůstat ve hře</button>
         <button type="button" class="btn danger" id="p-go">Opravdu odejít</button>
       </div></div>
   </section>
   <section id="end" class="screen" role="dialog" aria-labelledby="end-title" hidden>
-    <div class="card"><h2 id="end-title"></h2><p id="end-text"></p><ul id="end-roles"></ul><p id="end-saved" role="status"></p>
+    <div class="card"><h2 id="end-title"></h2><p id="end-text"></p><p id="end-dive" hidden></p><ul id="end-roles"></ul><p id="end-saved" role="status"></p>
       <button type="button" class="btn" id="rp-open" hidden><i data-ic="play"></i>Přehrát kolo</button>
       <button type="button" class="btn primary" id="again">Zpět do přípravny</button>
       <button type="button" class="btn" id="quit">Odejít do menu</button></div>
@@ -323,6 +331,7 @@ game.time() · game.random() · game.pick(seznam) · game.stations</pre></detail
   <script src="js/account.js"></script>
   <script src="js/editor.js"></script>
   <script src="js/rooms.js"></script>
+  <script src="js/guide.js"></script>
   <script src="js/game.js"></script>
   <!-- Modul je přímo tady: samostatný soubor modulu by přes file:// nešel načíst. -->
   <script type="module">
