@@ -60,6 +60,7 @@ Co má umět, popisuje [PRD.md](PRD.md). Texty ve hře i komentáře jsou **čes
 | `tools/vercel-config.js` | vytvoří `vercel.json` s bezpečnostními hlavičkami | – | ✓ |
 | `tools/catalog-sql.js` | vytvoří `supabase/catalog.sql` z `catalog.js` | – | ✓ |
 | `tools/vykon.js` | změří výkon ve vlastním Chromu na pozadí: FPS, počet kreslení, záseky (`node tools/vykon.js [složka] [kam uložit obrázky]`) | – | ✓ |
+| `tools/modely.html` | galerie všech modelů vedle sebe: `http://localhost:8099/tools/modely.html?co=zvirata` (`ozdoby`, `roboti`), `&blizko=3` jen třetí model zblízka, `&uhel=0.6` otočení | ✓ | – |
 | `privacy.html` | zásady soukromí pro hráče | ✓ | – |
 | `img/okno-*.jpg` | rám vyskakovacích oken (z obrázků od uživatele). Úzká okna: `okno-hlava` (průzor a lampy), `okno-pata` (podlaha), `okno-vypln`, vyříznuté z `okno-top/bot/fill`. Široká `.card.wide`: `-siroke-*`. Okno má `min-height`, aby byla vidět hlava i pata. Styl je na konci `style.css` | ✓ | – |
 
@@ -154,6 +155,9 @@ Databáze čte pravidla z tabulky `game_rules`, takže se nemusí měnit žádn�
 
 **Mořské zvíře:** řádek v `CREATURES` (`catalog.js`) a funkce se stejným `shape` v `SHAPES`
 (`sea.js`). Vzácná zvířata (`rare: true`) jsou na fotky, ostatní na skeny.
+Díly sbírá `creature()` (`put(tvar, barva, kam…)`, oko `put.eye`) a `put.done()` je spojí do jednoho kreslení s barvami uloženými ve tvaru.
+Kůži a vlnění ocasu i chapadel dělá `shapes.critterMaterial` na grafické kartě. Běžné zvíře se dívá k +z, ryba plave k +x (hlavou napřed).
+Každé zvíře se postaví jen jednou při načítání (`model`), u oken jsou kopie se společným tvarem, **neuvolňuj je**. Výsledek zkontroluj v `tools/modely.html`.
 
 **Změna databáze:** nový soubor `supabase/migrations/00X_nazev.sql`, nikdy neměň starý.
 Nejdřív ho vyzkoušej nanečisto (migrace + test v jednom dotazu, test končí chybou, takže se vše
@@ -271,7 +275,9 @@ node tests/run.js
     a pořád je to jedno kreslení. Korály na mořském dně mají jednodušší tvar (`…far`).
   - `cyl`, `ball` a `ring` si `add()` podle velikosti sám přepne na hladké (`cylBig`…). Malé kusy nech jednoduché, jsou jich stovky.
   - Robot: tělo je `hexLathe` (šestihran s oblými hranami), odřený lak dělá `scuffed`, noha má barvy dílů uložené ve tvaru.
-    Po změně zkontroluj všechny ozdoby, ducha i zhaslého robota.
+    Po změně zkontroluj všechny ozdoby, ducha i zhaslého robota (`tools/modely.html`).
+    Vzory laku se kreslí na plátno 4 : 1 jako plech kolem těla, jinak jsou z puntíků šmouhy. Ležícího robota i jeho stín skládá `lay`.
+    Levou a pravou stranu nedělej záporným zvětšením (tvar se obrátí naruby a ztmavne), zrcadli body.
   - Stejnou stanici používá i studio seriálu (`serial/studio.html`). Nový skript pro `world.js` přidej i tam.
   - Při výpadku proudu nesmí být roboti hůř vidět než dřív, jinak má sabotér výhodu.
 - **Texty a názvy místností:** název místnosti nikdy nepiš do textu napevno, na vlastní mapě je jiný. Poplach skládá `sabotageText(typ)`,

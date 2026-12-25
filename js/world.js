@@ -219,6 +219,12 @@
     // Trup ponorky: tupá příď (+x), dlouhá zúžená záď (-x), délka 1, průměr 1
     const hullR = (t) => 0.5 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 1.6))), 0.55);
     const hullGeo = lathe(Array.from({ length: 25 }, (_, i) => [Math.max(0.002, hullR(i / 24)), i / 24 - 0.5]), 28).rotateZ(-Math.PI / 2);
+    const cushion = () => {
+      const g = new T.SphereGeometry(0.5, 24, 16), p = g.attributes.position, sq = (v) => Math.sign(v) * Math.pow(Math.abs(v * 2), 0.42) / 2;
+      for (let i = 0; i < p.count; i++) p.setXYZ(i, sq(p.getX(i)), sq(p.getY(i)), sq(p.getZ(i)));
+      g.computeVertexNormals();
+      return g;
+    };
     const G = {
       box: new T.BoxGeometry(1, 1, 1),
       // cyl, ball, ring: malé kusy jednoduché (jsou jich stovky), od velikosti BIG hladké (…Big)
@@ -239,6 +245,11 @@
       coral1far: H9.shapes.coral(T, 1, true),
       pot: lathe([[0.001, -0.5], [0.3, -0.5], [0.34, -0.44], [0.46, 0.34], [0.5, 0.38], [0.5, 0.5], [0.44, 0.5]]),
       dome: new T.SphereGeometry(0.5, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      soft: cushion(),                                                            // polštář, matrace, rukáv: krabice s kulatými hranami
+      // Tlaková láhev: patka, plášť, zaoblené rameno, hrdlo a kolečko ventilu
+      bottle: lathe([[0.001, -0.5], [0.36, -0.5], [0.4, -0.47], [0.4, -0.45], [0.46, -0.43], [0.46, 0.2], [0.44, 0.27], [0.36, 0.33], [0.2, 0.37], [0.14, 0.38], [0.14, 0.42], [0.2, 0.425], [0.2, 0.44], [0.09, 0.445], [0.09, 0.465], [0.3, 0.468], [0.32, 0.483], [0.3, 0.498], [0.001, 0.5]], 22),
+      // Potápěčský zvon: dole rozšířený okraj, nýtovaný pás, klenutý vršek s přírubou
+      bell: lathe([[0.36, -0.44], [0.44, -0.5], [0.5, -0.5], [0.5, -0.45], [0.455, -0.42], [0.45, -0.2], [0.475, -0.19], [0.475, -0.13], [0.445, -0.12], [0.43, 0.06], [0.45, 0.07], [0.45, 0.12], [0.41, 0.13], [0.36, 0.26], [0.27, 0.36], [0.15, 0.41], [0.15, 0.44], [0.2, 0.445], [0.2, 0.475], [0.09, 0.48], [0.09, 0.5], [0.001, 0.5]], 36),
     };
     // Stanice a přípravna se nikdy nekreslí najednou, moře je vidět pořád.
     // Ve stanici je buď výchozí Hlubina 9 (base), nebo vlastní mapa z editoru (custom).
@@ -665,7 +676,10 @@
       add('pill', 'paint', X + 0.3, y + 0.95, Z, 1.7, 1.0, 0.85, ORANGE);
       add('cyl', 'metal', X + 0.3, y + 1.46, Z, 0.62, 0.06, 0.62, 0x53636d);
       add('ring', 'metal', X + 0.3, y + 1.5, Z, 0.64, 0.64, 1.2, 0xd2b370, PI / 2);
-      for (const s of [-1, 1]) for (const k of [-0.35, 0.15]) add('ball', 'glow', X + 0.3 + k, y + 1.0, Z + s * 0.42, 0.2, 0.2, 0.06, 0xffe1a8, 0, 0, 0, 1.3);
+      for (const s of [-1, 1]) for (const k of [-0.35, 0.15]) {
+        add('ball', 'glow', X + 0.3 + k, y + 1.0, Z + s * 0.41, 0.2, 0.2, 0.06, 0xffe1a8, 0, 0, 0, 0.9);
+        add('ring', 'metal', X + 0.3 + k, y + 1.0, Z + s * 0.425, 0.24, 0.24, 0.8, 0xd2b370);
+      }
       add('cyl', 'metal', X - 0.15, y + 1.85, Z, 0.05, 0.9, 0.05, 0x9fb4c0);
       add('ball', 'alive', X - 0.15, y + 2.32, Z, 0.1, 0.1, 0.1, 0xff4a3d, 0, 0, 0, 1.6);
       // kormidla a příďová křidélka
@@ -697,8 +711,13 @@
     for (const [cx, cz] of [[6.5, 11.7], [5.9, 18.3]]) {     // dolní lůžko mimo seříznutý roh
       const [X, Z] = P(cx, cz);
       add('box', 'metal', X, 6.2, Z, 3.2, 0.4, 1.2, 0x6b5a72);
-      add('box', 'matte', X, 6.5, Z, 3.0, 0.22, 1.05, 0xff9ecb);
-      add('ball', 'matte', X + 1.1, 6.68, Z, 0.75, 0.3, 0.85, 0xfff3f8);
+      add('box', 'metal', X + 1.58, 6.55, Z, 0.08, 0.75, 1.24, 0x6b5a72);            // čelo postele a trubka přes nohy
+      add('cyl', 'metal', X - 1.56, 6.62, Z, 0.07, 1.2, 0.07, 0xc8d8e0, PI / 2);
+      for (const s of [-1, 1]) add('cyl', 'metal', X - 1.56, 6.5, Z + s * 0.57, 0.07, 0.3, 0.07, 0xc8d8e0);
+      add('soft', 'matte', X, 6.5, Z, 3.06, 0.28, 1.12, 0xf3e6ee);                   // matrace
+      add('soft', 'matte', X - 0.42, 6.55, Z, 2.2, 0.26, 1.2, 0xff8fc2);             // deka s přehnutým okrajem
+      add('soft', 'matte', X + 0.62, 6.63, Z, 0.34, 0.14, 1.2, 0xffd3e7);
+      add('soft', 'matte', X + 1.14, 6.7, Z, 0.62, 0.24, 0.86, 0xfff3f8, 0, 0.06, 0.1);
       add('box', 'glow', X, 7.7, Z + (cz < 14 ? -0.3 : 0.3), 1.6, 0.07, 0.07, 0xffc7df, 0, 0, 0, 1.8);
     }
     // Dílna – stůl s rozebraným robotem
@@ -706,8 +725,21 @@
       const [X, Z] = P(25.5, 15);
       add('box', 'metal', X, 6.85, Z, 3.4, 0.12, 1.6, 0xb08a3e);
       for (const sx of [-1.5, 1.5]) add('box', 'metal', X + sx, 6.4, Z, 0.15, 0.8, 1.4, 0x4a5f6c);
-      add('cyl', 'metal', X - 0.6, 7.12, Z, 0.7, 0.4, 0.7, 0x9fb4c0);
-      add('ball', 'glass', X + 0.5, 7.2, Z + 0.1, 0.6, 0.6, 0.6, 0xfff2b0);
+      add('cyl', 'paint', X - 0.75, 7.14, Z, 0.72, 0.42, 0.72, 0x39c2d6);             // tělo robota s otevřeným vrškem
+      for (const y of [6.95, 7.34]) add('ring', 'metal', X - 0.75, y, Z, 0.72, 0.72, 1, 0xd2b370, PI / 2);
+      add('cyl', 'matte', X - 0.75, 7.345, Z, 0.56, 0.02, 0.56, 0x0b161d);
+      for (let i = 0; i < 4; i++) add('cyl', 'glow', X - 0.9 + i * 0.1, 7.38, Z + (i % 2 - 0.5) * 0.2, 0.05, 0.1, 0.05, [0x39d0ff, 0xffc94d, 0xff6b5c, 0x5dffa0][i], 0, 0, 0, 1.2);
+      add('ball', 'glass', X + 0.3, 7.2, Z + 0.3, 0.5, 0.56, 0.5, 0xfff2b0);          // lucerna v kleci, vedle její stříška
+      for (let i = 0; i < 2; i++) add('ring', 'metal', X + 0.3, 7.2, Z + 0.3, 0.53, 0.58, 0.8, 0xd2b370, 0, i * PI / 2);
+      add('cyl', 'metal', X + 0.3, 6.94, Z + 0.3, 0.34, 0.07, 0.34, 0xd2b370);
+      add('ball', 'alive', X + 0.3, 7.17, Z + 0.3, 0.17, 0.24, 0.17, 0xffe9a8, 0, 0, 0, 1.2);
+      add('cone', 'metal', X + 0.05, 7.02, Z - 0.4, 0.46, 0.22, 0.46, 0xd2b370, 0, 0, 0.1);
+      for (let i = 0; i < 2; i++) {                                                  // dvě odmontované nohy
+        const lx = X + 0.95 + i * 0.3, lz = Z - 0.1 + i * 0.15;
+        add('cyl', 'metal', lx, 6.97, lz, 0.09, 0.75, 0.09, 0x8fa5b2, PI / 2, 0.25);
+        for (const s of [-1, 0.1]) add('ball', 'metal', lx + s * 0.1, 6.98, lz + s * 0.38, 0.15, 0.15, 0.15, 0x53636d);
+        add('cyl', 'metal', lx + 0.1, 6.97, lz + 0.4, 0.22, 0.06, 0.22, 0x53636d, PI / 2, 0.25);
+      }
       for (let i = 0; i < 9; i++) add('cyl', 'metal', X - 1.3 + rnd() * 2.7, 6.95, Z - 0.6 + rnd() * 1.2, 0.12, 0.08, 0.12, 0xffd84d);
       add('cyl', 'metal', X, 9.0, Z, 0.05, 1.6, 0.05, 0x9fb4c0);
       add('cone', 'metal', X, 8.2, Z, 1.2, 0.45, 1.2, 0xffd84d);
@@ -752,12 +784,22 @@
     // Tlaková komora – potápěčský zvon
     {
       const [X, Z] = P(5.6, 17);
-      add('ball', 'metal', X, 1.55, Z, 2, 2.2, 2, 0xe0604e);
+      add('bell', 'paint', X, 1.68, Z, 2, 2.2, 2, 0xe0604e);
+      for (let i = 0; i < 12; i++) add('ball', 'metal', X + Math.cos(i * PI / 6) * 0.95, 1.33, Z + Math.sin(i * PI / 6) * 0.95, 0.08, 0.08, 0.08, 0xd2b370);   // nýty
+      for (const s of [-1, 1]) for (const k of [-0.35, 0.35]) {                      // vzduchové láhve po stranách
+        add('bottle', 'metal', X + s * 0.93, 1.5, Z + k, 0.3, 1.25, 0.3, 0x9fb4c0);
+      }
+      for (const s of [-1, 1]) add('box', 'metal', X + s * 0.98, 1.5, Z, 0.2, 0.08, 1.1, 0x53636d);
       add('cyl', 'metal', X, 0.4, Z, 2.0, 0.5, 2.0, 0x53636d);
       add('cyl', 'metal', X, 3.3, Z, 0.12, 1.5, 0.12, 0xc8d8e0);
-      add('ring', 'metal', X, 1.7, Z - 0.96, 0.9, 0.9, 2, 0xd9e5ec);
-      add('ball', 'glow', X, 1.7, Z - 0.78, 0.6, 0.6, 0.3, 0xffd2a8, 0, 0, 0, 1.2);
-      for (const s of [-1, 1]) add('cyl', 'metal', wx(1) + s * 0.5, 1.1, wz(12), 0.5, 2, 0.5, 0xffc94d);
+      add('ring', 'metal', X, 1.75, Z - 0.88, 0.78, 0.78, 2.4, 0xd9e5ec);
+      add('ball', 'glow', X, 1.75, Z - 0.84, 0.66, 0.66, 0.2, 0xffd2a8, 0, 0, 0, 1.1);
+      add('box', 'metal', X, 1.75, Z - 0.95, 0.05, 0.72, 0.04, 0xd9e5ec);
+      for (const s of [-1, 1]) {
+        add('bottle', 'metal', wx(1) + s * 0.5, 1.02, wz(12), 0.54, 2.04, 0.54, 0xffc94d);
+        add('ring', 'metal', wx(1) + s * 0.5, 0.75, wz(12), 0.54, 0.54, 1, 0x53636d, PI / 2);
+      }
+      for (const y of [0.75, 1.5]) add('box', 'metal', wx(1), y, wz(12), 0.5, 0.08, 0.12, 0x53636d);
     }
     // Generátor – turbína (rotor se točí zvlášť níže)
     const turbine = new T.Group();
@@ -765,18 +807,25 @@
       const [X, Z] = P(26, 15);
       add('cyl', 'metal', X, 0.35, Z, 4, 0.7, 4, 0x6a6438);
       add('cyl', 'metal', X, 3.7, Z, 3.4, 0.6, 3.4, 0x6a6438);
-      add('cyl', 'glow', X, 2.05, Z, 0.7, 2.9, 0.7, 0xfff07a, 0, 0, 0, 2.2);
+      add('cyl', 'glow', X, 2.05, Z, 0.4, 2.7, 0.4, 0xfff07a, 0, 0, 0, 1.7);
+      for (const y of [0.76, 3.34]) add('ring', 'metal', X, y, Z, 3.3, 3.3, 1.6, 0xd2b370, PI / 2);
+      for (let i = 0; i < 12; i++) {                          // šrouby na přírubě a měděné cívky kolem hřídele
+        const a = (i / 12) * PI * 2 + 0.13;
+        add('cyl', 'metal', X + Math.cos(a) * 1.84, 0.73, Z + Math.sin(a) * 1.84, 0.13, 0.08, 0.13, 0xc8d8e0);
+        if (i % 2) for (const y of [0.84, 3.26]) add('ring', 'metal', X + Math.cos(a) * 0.62, y, Z + Math.sin(a) * 0.62, 0.3, 0.3, 3, 0xc07a42, PI / 2);
+      }
       add('cyl', 'glass', X, 2.05, Z, 3.4, 2.8, 3.4, 0xfff9c9);
       // Lopatky nejsou ve sdílených dílech, proto mají vlastní barvu (bez ní by byly bílé jako papír)
-      const blade = new T.MeshStandardMaterial({ color: 0x6c6854, roughness: 0.5, metalness: 0.65, envMapIntensity: 0.45 });
-      worn(blade, 0.55);
-      for (let i = 0; i < 6; i++) {
-        const b = new T.Mesh(new T.BoxGeometry(0.95, 1.9, 0.08), blade);
-        const a = (i / 6) * Math.PI * 2;
-        b.position.set(Math.cos(a) * 0.95, 0, Math.sin(a) * 0.95);
-        b.rotation.y = -a + 0.5;
-        turbine.add(b);
-      }
+      const blade = new T.MeshStandardMaterial({ color: 0x4d4a3a, roughness: 0.45, metalness: 0.65, envMapIntensity: 0.55, side: T.DoubleSide });
+      worn(blade, 0.4);
+      const rotor = (geo, y = 0, ry = 0) => { const m = new T.Mesh(geo, blade); m.position.y = y; m.rotation.y = ry; turbine.add(m); };
+      const scoop = (u, v) => {                               // lopatka: dole a nahoře užší, ke kraji zahnutá a po výšce zkroucená
+        const r = 0.42 + u * (0.62 + 0.42 * Math.sin(v * Math.PI)), a = u * u * 0.6 + (v - 0.5) * 0.8;
+        return [Math.cos(a) * r, (v - 0.5) * 2, Math.sin(a) * r];
+      };
+      for (let i = 0; i < 6; i++) rotor(H9.shapes.sheet(T, scoop, 8, 12), 0, (i / 6) * Math.PI * 2);
+      for (const s of [-1, 1]) rotor(lathe([[0.21, -0.12], [0.42, -0.12], [0.5, -0.04], [0.5, 0.04], [0.42, 0.12], [0.21, 0.12]], 28), s * 1.04);
+      for (const y of [-0.5, 0, 0.5]) rotor(lathe([[0.21, -0.04], [0.45, -0.04], [0.45, 0.04], [0.21, 0.04]], 24), y);
       H9.mergeByMat(T, turbine);
       turbine.position.set(X, 2.05, Z);
       groups.base.add(turbine);
@@ -896,7 +945,8 @@
       for (const cx of [13.9, 16.1]) {
         const [X, Z] = P(cx, 3.4);
         add('cyl', 'metal', X, 6.3, Z, 0.12, 0.6, 0.12, 0x9fb4c0);
-        add('cyl', 'matte', X, 6.62, Z, 0.6, 0.1, 0.6, 0x1f5f7a);
+        add('cyl', 'metal', X, 6.58, Z, 0.58, 0.05, 0.58, 0x53636d);
+        add('soft', 'matte', X, 6.65, Z, 0.56, 0.13, 0.56, 0x1f5f7a);
       }
       const [X, Z] = P(15, 3.4);
       add('ring', 'glow', X, 6.9, Z, 1.6, 1.6, 0.3, 0x39d0ff, Math.PI / 2, 0, 0, 1.2);
@@ -952,7 +1002,7 @@
         add('ball', 'glow', TX + 0.2, 7.12, TZ - 0.2, 0.12, 0.12, 0.12, 0xfff2c8, 0, 0, 0, 1.8);
         for (const s of [-1, 1]) {
           add('cyl', 'metal', TX + s * 0.95, 6.25, TZ, 0.08, 0.5, 0.08, 0x9fb4c0);
-          add('cyl', 'matte', TX + s * 0.95, 6.52, TZ, 0.5, 0.08, 0.5, 0xd46a9f);
+          add('soft', 'matte', TX + s * 0.95, 6.53, TZ, 0.5, 0.12, 0.5, 0xd46a9f);
         }
       }
       const [X, Z] = P(4.2, 15);
@@ -1005,10 +1055,18 @@
     {                                                        // tlaková komora: potápěčské obleky
       for (const cx of [2.3, 3.0, 3.7]) {
         const [X, Z] = P(cx, 18.72);
-        add('cyl', 'matte', X, 1.0, Z, 0.55, 1.2, 0.45, 0xe6e0d0);
-        add('box', 'matte', X, 0.95, Z - 0.05, 0.5, 0.18, 0.4, 0xff7a66);
+        add('soft', 'matte', X, 1.2, Z, 0.54, 0.72, 0.4, 0xe6e0d0);
+        for (const s of [-1, 1]) {
+          add('soft', 'matte', X + s * 0.31, 1.13, Z - 0.03, 0.17, 0.78, 0.2, 0xd8d0bc, 0, 0, s * 0.12);
+          add('soft', 'matte', X + s * 0.14, 0.58, Z, 0.24, 0.72, 0.28, 0xe6e0d0);
+          add('soft', 'matte', X + s * 0.14, 0.2, Z - 0.06, 0.24, 0.2, 0.42, 0x53453a);
+          add('ball', 'metal', X + s * 0.36, 0.72, Z - 0.03, 0.17, 0.2, 0.17, 0xd2b370);
+        }
+        add('soft', 'matte', X, 0.95, Z, 0.58, 0.13, 0.44, 0xff7a66);
+        add('cyl', 'metal', X, 1.58, Z, 0.42, 0.1, 0.4, 0xd2b370);
         add('ball', 'metal', X, 1.85, Z, 0.55, 0.55, 0.55, 0xd2b370);
-        add('ball', 'glass', X, 1.85, Z - 0.22, 0.35, 0.35, 0.12, 0xbdf3ff);
+        add('ring', 'metal', X, 1.87, Z - 0.24, 0.32, 0.32, 1, 0x8a6a34);
+        add('ball', 'glow', X, 1.87, Z - 0.23, 0.28, 0.28, 0.1, 0x7fc8d8, 0, 0, 0, 0.35);
         add('cyl', 'metal', X, 2.4, Z + 0.1, 0.05, 0.4, 0.05, 0x9fb4c0);
       }
       add('box', 'metal', wx(3), 2.6, wz(18.9), 2.2, 0.08, 0.2, 0x53636d);

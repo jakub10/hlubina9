@@ -170,7 +170,7 @@
         put.done();
       },
       lantern(g, c) {
-        const put = creature(g, Z.critterMaterial(T, 0.22, 4, 0.12)), main = rgb(c, 1.3), dark = rgb(0x0c141c), pale = rgb(0x7f8fa0), GLOW = [1.1, 4.2, 4.6];
+        const put = creature(g, Z.critterMaterial(T, 0.5, 4, 0.12)), main = rgb(c, 2.6), dark = rgb(0x1c3040), pale = rgb(0x9fb4c8), GLOW = [1.1, 4.2, 4.6];
         // Tělo z koule: vpředu velká hlava s otevřenou tlamou, dozadu se zužuje
         const shape = (x, y, z) => {
           const thin = x < 0 ? 1 - 0.8 * Math.pow(-x, 1.6) : 1 - 0.14 * x * x;
@@ -229,16 +229,18 @@
     // ---------- zvířata v kole ----------
     let visitors = [], rareAt = Infinity, rareDone = false, rnd = Math.random, spawnT = 0;
     const pick = (list) => list[Math.floor(rnd() * list.length)];
-    function dispose(v) {
-      v.g.removeFromParent();
-      v.g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
-    }
+    // Každé zvíře se postaví jen jednou (při načítání) a u oken jsou jeho kopie se společným tvarem a materiálem.
+    // Proto se neuvolňují a výroba nezasekne začátek kola.
+    const models = {};
+    const model = (def) => {
+      if (!models[def.id]) SHAPES[def.shape](models[def.id] = new T.Group(), def.color);
+      return models[def.id].clone();
+    };
     function spawn(def) {
       const busy = new Set(visitors.map((v) => v.w));
       const free = windows.filter((w) => !busy.has(w));
       if (!free.length) return;
-      const w = pick(free), g = new T.Group();
-      SHAPES[def.shape](g, def.color);
+      const w = pick(free), g = model(def);
       const dist = def.rare ? 3.2 + rnd() * 1.5 : 2.6 + rnd() * 3;
       const v = {
         def, w, g, t: 0, leave: 0, phase: rnd() * 7,
@@ -256,7 +258,7 @@
       visitors.push(v);
     }
     function clear() {
-      visitors.forEach(dispose);
+      visitors.forEach((v) => v.g.removeFromParent());
       visitors = [];
       rareAt = Infinity;
     }
@@ -313,7 +315,7 @@
             v.pos.z += v.w.nz * v.leave * v.leave * 4;
             v.pos.y += v.leave * 2;
             if (v.leave > 2.5) {
-              dispose(v); visitors.splice(i, 1);
+              v.g.removeFromParent(); visitors.splice(i, 1);
               if (v.def.rare && !v.shot) { rareDone = false; rareAt = roundTime + cat.RARE.again; }   // nevyfocená přijde znovu
               continue;
             }
@@ -346,8 +348,8 @@
         const v = visitors.find((q) => q.def.rare && !q.leave);
         return v ? { v, def: v.def, L: v.w.L, area: v.w.e.a || v.w.e.b, x: v.w.x, z: v.w.z } : null;
       },
-      // Vzorek kůže a medúzy pro přípravu programů grafiky (warmUp v game.js)
-      sample() { const g = new T.Group(); SHAPES.star(g, 0xffc94d); SHAPES.jelly(g, 0xff8fd0); return g; },
+      // Všechna zvířata pro přípravu programů grafiky (warmUp v game.js)
+      sample() { const g = new T.Group(); cat.CREATURES.forEach((c) => g.add(model(c))); return g; },
       count: () => visitors.length,
       list: () => visitors,
     };
