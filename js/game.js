@@ -1280,7 +1280,7 @@
         ...['Kdo to byl?', 'Nic jsem neviděl.', 'Věřte mi!', 'Souhlasím.', 'Raději nehlasujme.'].map((t) => chip(t, say(t)))];
     }
     $('phrases').replaceChildren(...chips);
-    $('phrases').scrollLeft = $('phrases').scrollTop = 0;
+    $('phrases').scrollTop = 0;
   }
 
   // =================== co jde zrovna udělat ===================

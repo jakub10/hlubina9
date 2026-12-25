@@ -129,7 +129,7 @@ Zveřejnění a hodnocení: migrace `004_mapy.sql` (jen funkce, tabulky jsou zav
 `publishMap`, `rateMap`, `deleteMap`.
 
 **Odpověď bota na poradě:** `Sim.answer` (`sim.js`) hledá ve větě slova bez diakritiky. Každý druh odpovědi jen jednou za poradu
-(`claims`, `told`, `guessed`), jinak by se dal chat zahltit. Bot smí říct jen to, co sám viděl (`seen`), nikdy ne roli. Rychlé věty kreslí `drawPhrases` v `game.js`;
+(`claims`, `told`, `guessed`), jinak by se dal chat zahltit. Bot smí říct jen to, co sám viděl (`seen`), nikdy ne roli. Rychlé věty kreslí `drawPhrases` v `game.js` do sloupce vedle chatu (`#phrases`, posouvá se dolů, do 700 px šířky je jen vedle zpráv a psaní má celou šířku);
 věta o místě musí zůstat ve tvaru, který pozná `claimedRoom`.
 
 **Dnešní výzva:** řádek do `DIVES` v `config.js`. Počet řádků nesmí být násobek 7 (den se násobí sedmi), test hlídá, že se dny neopakují a každá výzva se dohraje.
