@@ -218,40 +218,44 @@
   function patternTex(T, n, hex) {
     if (!n) return null;
     const c = document.createElement('canvas');
-    c.width = c.height = 128;
+    // Plech kolem těla je asi čtyřikrát delší než vyšší, plátno taky. Jinak by z puntíků byly šmouhy.
+    const W = 512, H = 128, STEP = W / 20;                    // 20 opakování dokola, ať vzor navazuje i ve švu
+    c.width = W; c.height = H;
     const g = c.getContext('2d'), col = new T.Color(hex), hsl = { h: 0, s: 0, l: 0 };
     col.getHSL(hsl);
     g.fillStyle = '#' + col.getHexString();
-    g.fillRect(0, 0, 128, 128);
+    g.fillRect(0, 0, W, H);
     g.fillStyle = g.strokeStyle = hsl.l > 0.6 ? 'rgba(12,40,62,.75)' : 'rgba(255,255,255,.85)';
-    if (n === 1) for (let i = 0; i < 4; i++) g.fillRect(0, 10 + i * 32, 128, 12);
-    if (n === 2) for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) { g.beginPath(); g.arc(x * 24 + (y % 2) * 12, 16 + y * 32, 6, 0, 7); g.fill(); }
+    if (n === 1) for (let i = 0; i < 4; i++) g.fillRect(0, 10 + i * 32, W, 12);
+    if (n === 2) for (let y = 0; y < 4; y++) for (let x = 0; x <= 20; x++) { g.beginPath(); g.arc((x + (y % 2) / 2) * STEP, 16 + y * 32, 7, 0, 7); g.fill(); }
     if (n === 3) {
       g.lineWidth = 8;
-      for (let i = 0; i < 3; i++) { g.beginPath(); for (let x = 0; x <= 128; x += 4) g.lineTo(x, 22 + i * 42 + Math.sin((x / 128) * Math.PI * 8) * 8); g.stroke(); }
+      for (let i = 0; i < 3; i++) { g.beginPath(); for (let x = 0; x <= W; x += 4) g.lineTo(x, 22 + i * 42 + Math.sin((x / W) * Math.PI * 20) * 9); g.stroke(); }
     }
-    if (n === 4) g.fillRect(0, 0, 64, 128);
+    if (n === 4) g.fillRect(0, 0, W / 2, H);
     if (n === 5) {                                    // šupiny
-      g.lineWidth = 4;
-      for (let y = 0; y < 7; y++) for (let x = -1; x < 6; x++) { g.beginPath(); g.arc(x * 24 + (y % 2) * 12 + 12, y * 20, 12, 0, Math.PI); g.stroke(); }
+      g.lineWidth = 3;
+      for (let y = 0; y < 9; y++) for (let x = -1; x <= 20; x++) { g.beginPath(); g.arc((x + (y % 2) / 2 + 0.5) * STEP, y * 15 - 4, STEP / 2, 0, Math.PI); g.stroke(); }
     }
     if (n === 6) {                                    // mramor (pevný „náhodný“ vzor)
-      g.lineWidth = 3;
       let s = 7;
       const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 18; i++) {
+        g.lineWidth = 1 + r() * 3;
         g.beginPath();
-        let x = r() * 128, y = 0;
+        let x = 20 + r() * (W - 40), y = 0;
         g.moveTo(x, y);
-        while (y < 128) { x += (r() - 0.5) * 30; y += 12 + r() * 10; g.lineTo(x, y); }
+        while (y < H) { x += (r() - 0.4) * 34; y += 8 + r() * 10; g.lineTo(x, y); }
         g.stroke();
       }
     }
     if (n === 7) {                                    // hvězdná noc
-      g.fillStyle = '#16245a'; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = '#16245a'; g.fillRect(0, 0, W, H);
+      const band = g.createLinearGradient(0, 30, 0, 98);
+      band.addColorStop(0, 'rgba(120,150,255,0)'); band.addColorStop(0.5, 'rgba(120,180,255,.4)'); band.addColorStop(1, 'rgba(120,150,255,0)');
+      g.fillStyle = band; g.fillRect(0, 30, W, 68);
       g.fillStyle = '#fff6c9';
-      for (let i = 0; i < 40; i++) { g.beginPath(); g.arc((i * 37) % 128, (i * 53) % 128, 1 + (i % 3), 0, 7); g.fill(); }
-      g.fillStyle = 'rgba(120,180,255,.35)'; g.fillRect(0, 56, 128, 10);
+      for (let i = 0; i < 130; i++) { g.beginPath(); g.arc((i * 197) % W, (i * 53) % H, 0.8 + (i * 7 % 5) * 0.45, 0, 7); g.fill(); }
     }
     const tex = new T.CanvasTexture(c);
     tex.colorSpace = T.SRGBColorSpace;
@@ -268,69 +272,106 @@
       g.add(m);
       return m;
     };
-    // Prohnutá větvička nebo chapadlo, každé trochu jiné
-    const twig = (h, w, i) => H9.shapes.tube(T, [[0, 0, 0], [Math.sin(i * 5) * h * 0.14, h * 0.4, Math.cos(i * 3) * h * 0.14], [Math.sin(i * 2) * h * 0.1, h * 0.75, Math.sin(i * 7) * h * 0.1], [Math.cos(i * 4) * h * 0.28, h, Math.sin(i * 4) * h * 0.28]], (t) => w * (1 - t * 0.88), 9, 9);
+    // Ozdoby jsou zvenku i zblízka celé: vepředu robota je +z, očko lucerny končí ve výšce 0,06
+    const Z = H9.shapes, PI = Math.PI, turn = (pts) => pts.map(([a, b]) => new T.Vector2(a, b));
+    const rod = (pts, r, seg = 10) => Z.tube(T, pts, typeof r === 'function' ? r : () => r, seg, 8);
     let spin = null;
-    if (n === 1) {
-      put(new T.CylinderGeometry(0.015, 0.015, 0.4, 6), mats.trim, 0, 0.18, 0);
-      put(new T.SphereGeometry(0.07, 18, 14), mats.core, 0, 0.42, 0);
-    } else if (n === 2) {
-      for (let i = 0; i < 5; i++) {
-        const m = put(twig(0.3 + (i % 3) * 0.09, 0.034, i), mats.coral, Math.cos(i * 1.26) * 0.07, 0, Math.sin(i * 1.26) * 0.07);
-        m.rotation.set(Math.sin(i * 1.26) * 0.45, 0, -Math.cos(i * 1.26) * 0.45);
+    if (n === 1) {                                    // anténa s cívkou a dvěma příčkami
+      put(new T.LatheGeometry(turn([[0.001, 0.12], [0.03, 0.115], [0.045, 0.08], [0.05, 0.03], [0.03, 0.01]].reverse()), 16), mats.trim, 0, 0.02, 0);
+      put(rod([[0, 0.1, 0], [0, 0.3, 0], [0, 0.5, 0]], (t) => 0.014 - t * 0.005, 3), mats.trim, 0, 0, 0);
+      for (let i = 0; i < 4; i++) put(new T.TorusGeometry(0.026, 0.007, 6, 16), mats.trim, 0, 0.16 + i * 0.022, 0).rotation.x = PI / 2;
+      for (const [y, w] of [[0.32, 0.13], [0.39, 0.08]]) {
+        put(new T.CylinderGeometry(0.007, 0.007, w * 2, 6), mats.trim, 0, y, 0).rotation.z = PI / 2;
+        for (const s of [-1, 1]) put(new T.SphereGeometry(0.015, 8, 6), mats.trim, s * w, y, 0);
       }
-    } else if (n === 3) {
-      put(new T.CylinderGeometry(0.02, 0.02, 0.2, 6), mats.trim, 0, 0.08, 0);
-      spin = put(new T.BoxGeometry(0.62, 0.025, 0.1), mats.shell, 0, 0.2, 0);
-    } else if (n === 4) {
-      const m = put(new T.ConeGeometry(0.2, 0.45, 24), mats.shell, 0, 0.12, 0.08);
-      m.scale.x = 0.22;
-      m.rotation.x = 0.45;
-    } else if (n === 5) {
-      put(new T.TorusGeometry(0.17, 0.03, 8, 32), mats.trim, 0, 0, 0).rotation.x = Math.PI / 2;
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        put(new T.SphereGeometry(0.07, 18, 14), mats.coral, Math.cos(a) * 0.17, 0.1, Math.sin(a) * 0.17).scale.set(1, 1.5, 0.5);
+      put(new T.SphereGeometry(0.06, 18, 14), mats.core, 0, 0.53, 0);
+    } else if (n === 2) {                             // větvený korál
+      const c = put(Z.coral(T, 0), mats.coral, 0, 0.02, 0);
+      c.scale.set(0.85, 0.5, 0.85);
+    } else if (n === 3) {                             // vrtulka se třemi zkroucenými listy
+      put(new T.CylinderGeometry(0.018, 0.03, 0.2, 12), mats.trim, 0, 0.12, 0);
+      spin = new T.Group();
+      for (let i = 0; i < 3; i++) {
+        const blade = new T.SphereGeometry(0.17, 18, 8), p = blade.attributes.position;
+        for (let k = 0; k < p.count; k++) {
+          const x = p.getX(k), a = 0.75 - (x + 0.17) * 1.4, w = 0.26 + (x + 0.17) * 0.55, y = p.getY(k) * 0.07, z = p.getZ(k) * w;   // ke špičce širší a plošší
+          p.setXYZ(k, x + 0.19, y * Math.cos(a) + z * Math.sin(a), z * Math.cos(a) - y * Math.sin(a));
+        }
+        blade.computeVertexNormals();
+        spin.add(put(blade.rotateY((i / 3) * PI * 2), mats.paint, 0, 0.23, 0));
+      }
+      spin.add(put(new T.LatheGeometry(turn([[0.001, -0.035], [0.05, -0.03], [0.055, 0], [0.04, 0.04], [0.001, 0.07]]), 18), mats.white, 0, 0.23, 0));
+      g.add(spin);
+    } else if (n === 4) {                             // hřbetní ploutev, špička míří dozadu
+      const f = new T.Shape();
+      f.moveTo(0.25, 0); f.bezierCurveTo(0.17, 0.2, 0.02, 0.4, -0.22, 0.47); f.bezierCurveTo(-0.12, 0.32, -0.13, 0.14, -0.2, 0); f.lineTo(0.25, 0);
+      const fin = new T.ExtrudeGeometry(f, { depth: 0.02, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.028, bevelSegments: 3, curveSegments: 14 }).translate(0, 0, -0.01).rotateY(-PI / 2);
+      put(fin, mats.paint, 0, 0.05, 0);
+      const saddle = put(new T.SphereGeometry(0.2, 20, 10, 0, PI * 2, 0, PI / 2), mats.trim, 0, 0.02, 0);   // sedlo, na kterém ploutev drží
+      saddle.scale.set(0.42, 0.42, 1.25);
+    } else if (n === 5) {                             // koruna z vějířových mušlí
+      put(new T.TorusGeometry(0.18, 0.026, 8, 32), mats.trim, 0, 0.0, 0).rotation.x = PI / 2;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * PI * 2, big = i % 2 ? 0.19 : 0.25;
+        const shell = put(Z.sheet(T, (u, v) => {
+          const f = (u - 0.5) * 2.3, e = v * big * (0.94 + 0.06 * Math.abs(Math.cos(u * PI * 7))) * (1 - f * f * 0.1);
+          return [Math.sin(f) * e, Math.cos(f) * e, Math.sin(v * PI * 0.8) * 0.055 + Math.abs(Math.sin(u * PI * 7)) * 0.016 * v];
+        }, 28, 5), mats.shells, Math.sin(a) * 0.18, 0.015, Math.cos(a) * 0.18);
+        shell.rotation.set(0.3, a, 0, 'YXZ');
+        put(new T.SphereGeometry(0.03, 12, 8), mats.white, Math.sin(a) * 0.205, 0.02, Math.cos(a) * 0.205);
       }
     } else if (n === 6) {
       spin = new T.Group();
-      for (let i = 0; i < 4; i++) {
-        const m = put(new T.SphereGeometry(0.05 + (i % 3) * 0.02, 18, 14), mats.globe, Math.cos(i * 1.57) * 0.17, 0.1 + i * 0.08, Math.sin(i * 1.57) * 0.17);
+      for (let i = 0; i < 7; i++) {
+        const m = put(new T.SphereGeometry([0.085, 0.05, 0.07, 0.035, 0.06, 0.028, 0.045][i], 16, 12), mats.globe, Math.cos(i * 2.1) * (0.06 + i * 0.018), 0.11 + i * 0.062, Math.sin(i * 2.1) * (0.06 + i * 0.018));
         spin.add(m);
       }
       g.add(spin);
-    } else if (n === 7) {                             // krabí klepeta
+    } else if (n === 7) {                             // krabí klepeta na ramenech s kloubem
       for (const s of [-1, 1]) {
-        put(new T.CylinderGeometry(0.02, 0.025, 0.22, 6), mats.trim, s * 0.12, 0.08, 0).rotation.z = -s * 0.5;
-        const claw = put(new T.SphereGeometry(0.08, 18, 14), mats.crab, s * 0.22, 0.22, 0);
-        claw.scale.set(1, 1.4, 0.6);
-        put(new T.ConeGeometry(0.035, 0.12, 14), mats.crab, s * 0.27, 0.32, 0).rotation.z = -s * 0.4;
+        put(rod([[s * 0.03, 0.0, 0], [s * 0.16, 0.04, 0], [s * 0.22, 0.15, 0]], (t) => 0.034 - Math.abs(t - 0.5) * 0.014), mats.crab, 0, 0, 0);
+        put(new T.SphereGeometry(0.036, 10, 8), mats.trim, s * 0.22, 0.155, 0);
+        const claw = put(Z.claw(T, -s), mats.crab, s * 0.235, 0.23, 0);
+        claw.scale.setScalar(0.3);
+        claw.rotation.z = -s * 0.12;
       }
-    } else if (n === 8) {                             // kapitánská čepice
-      put(new T.CylinderGeometry(0.2, 0.22, 0.12, 36), mats.navy, 0, 0.05, 0);
-      put(new T.CylinderGeometry(0.24, 0.24, 0.03, 36), mats.white, 0, 0.12, 0);
-      const peak = put(new T.CylinderGeometry(0.15, 0.15, 0.02, 28, 1, false, 0, Math.PI), mats.navy, 0, 0.0, 0.08);
-      peak.rotation.y = Math.PI / 2;
-      put(new T.SphereGeometry(0.04, 8, 6), mats.trim, 0, 0.08, 0.2);
-    } else if (n === 9) {                             // chapadla
+    } else if (n === 8) {                             // kapitánská čepice: páska, nafouklý vršek, kšilt a odznak
+      put(new T.LatheGeometry(turn([[0.19, 0], [0.205, 0.0], [0.212, 0.04], [0.21, 0.085], [0.19, 0.09]]), 36), mats.navy, 0, -0.02, 0);
+      const crown = put(new T.LatheGeometry(turn([[0.2, 0.0], [0.235, 0.03], [0.285, 0.075], [0.292, 0.095], [0.275, 0.115], [0.16, 0.135], [0.001, 0.14]]), 36), mats.white, 0, 0.055, -0.01);
+      crown.rotation.x = -0.1;                               // vršek je vpředu zdvižený
+      const peak = put(new T.SphereGeometry(0.2, 26, 10), mats.navy, 0, -0.015, 0.15);
+      peak.scale.set(0.98, 0.09, 0.78); peak.rotation.x = 0.32;
+      put(new T.TorusGeometry(0.213, 0.011, 6, 26, PI * 0.8), mats.trim, 0, 0.005, 0).rotation.set(PI / 2, 0, PI * 0.1);   // zlatá šňůra
+      put(new T.TorusGeometry(0.03, 0.009, 6, 18), mats.trim, 0, 0.075, 0.232);
+      put(new T.SphereGeometry(0.02, 10, 8), mats.trim, 0, 0.075, 0.232);
+      for (const s of [-1, 1]) put(new T.SphereGeometry(0.02, 8, 6), mats.trim, s * 0.055, 0.07, 0.225).scale.set(1.7, 0.55, 0.5);
+    } else if (n === 9) {                             // chapadla s přísavkami, konce zatočené
       spin = new T.Group();
       for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const m = put(twig(0.42 + (i % 2) * 0.06, 0.042, i + 9), mats.octo, Math.cos(a) * 0.06, 0, Math.sin(a) * 0.06);
-        m.rotation.set(Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7);
-        spin.add(m);
+        const a = (i / 6) * PI * 2, k = i % 2, at = (d, y, t = 0) => [Math.cos(a + t) * d, y, Math.sin(a + t) * d];
+        const pts = [at(0.03, 0.0), at(0.1, 0.12 + k * 0.03), at(0.2, 0.2 + k * 0.08, 0.15), at(0.3, 0.27 + k * 0.1, 0.35), at(0.3, 0.38 + k * 0.1, 0.5), at(0.22, 0.4 + k * 0.1, 0.5), at(0.21, 0.34 + k * 0.1, 0.42)];
+        spin.add(put(rod(pts, (t) => 0.046 * Math.pow(1 - t, 0.75) + 0.006, 18), mats.octo, 0, 0, 0));
+        const curve = new T.CatmullRomCurve3(pts.map((q) => new T.Vector3(...q)));
+        for (let j = 0; j < 4; j++) {
+          const t = 0.22 + j * 0.13, q = curve.getPointAt(t), w = 0.046 * Math.pow(1 - t, 0.75);
+          spin.add(put(new T.SphereGeometry(w * 0.45, 7, 5), mats.white, q.x + Math.cos(a) * w * 0.65, q.y - w * 0.75, q.z + Math.sin(a) * w * 0.65));
+        }
       }
       g.add(spin);
-    } else if (n === 10) {                            // světélko lampovníka
-      const rod = put(new T.TorusGeometry(0.22, 0.018, 8, 28, Math.PI * 0.8), mats.trim, 0, 0.12, 0.05);
-      rod.rotation.y = Math.PI / 2;
-      put(new T.SphereGeometry(0.08, 20, 16), mats.lure, 0, 0.16, 0.3);
-    } else if (n === 11) {                            // perlová koruna
-      put(new T.TorusGeometry(0.18, 0.025, 8, 36), mats.trim, 0, 0.02, 0).rotation.x = Math.PI / 2;
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * Math.PI * 2;
-        put(new T.ConeGeometry(0.03, 0.14, 12), mats.trim, Math.cos(a) * 0.18, 0.09, Math.sin(a) * 0.18);
-        put(new T.SphereGeometry(0.035, 10, 8), mats.white, Math.cos(a) * 0.18, 0.18, Math.sin(a) * 0.18);
+    } else if (n === 10) {                            // světélko lampovníka na ohnutém prutu
+      put(new T.SphereGeometry(0.05, 14, 10), mats.trim, 0, 0.06, 0).scale.y = 0.8;
+      put(rod([[0, 0.06, 0], [0, 0.28, -0.05], [0, 0.44, 0.05], [0, 0.45, 0.2], [0, 0.36, 0.29]], (t) => 0.024 - t * 0.012, 18), mats.trim, 0, 0, 0);
+      put(new T.CylinderGeometry(0.02, 0.034, 0.035, 12), mats.trim, 0, 0.345, 0.297);
+      put(new T.SphereGeometry(0.07, 18, 14), mats.lure, 0, 0.27, 0.3).scale.y = 1.15;
+    } else if (n === 11) {                            // perlová koruna: obruč s lemem, hroty a perly
+      put(new T.LatheGeometry(turn([[0.185, 0], [0.205, 0], [0.205, 0.07], [0.185, 0.07], [0.185, 0]]), 40), mats.trim, 0, -0.01, 0);
+      for (const y of [0, 0.055]) put(new T.TorusGeometry(0.205, 0.012, 6, 40), mats.trim, 0, y, 0).rotation.x = PI / 2;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * PI * 2, h = i % 2 ? 0.1 : 0.17, X = Math.sin(a) * 0.197, Q = Math.cos(a) * 0.197;
+        const spike = put(new T.ConeGeometry(0.062, h, 4, 1).rotateY(PI / 4), mats.trim, X, 0.055 + h / 2, Q);
+        spike.scale.z = 0.3; spike.rotation.y = a;
+        put(new T.SphereGeometry(i % 2 ? 0.02 : 0.03, 12, 9), mats.white, X, 0.07 + h, Q);
+        put(new T.SphereGeometry(0.015, 9, 7), mats.white, Math.sin(a) * 0.21, 0.028, Math.cos(a) * 0.21);
       }
     }
     if (spin && spin.isGroup) own.push(...H9.mergeByMat(T, spin));
@@ -373,7 +414,10 @@
     // Materiály ozdob se vytvoří, jen když je ozdoba potřebuje, a pak jsou společné
     const hatMats = {
       trim, core: coreMat, shell, globe: glassMat,
-      get coral() { return sharedMat(S, 'koral', () => new T.MeshLambertMaterial({ color: 0xff7f8f, emissive: 0x7a2036, emissiveIntensity: 0.5 })); },
+      get coral() { return sharedMat(S, 'koral', () => { const m = H9.shapes.coralMaterial(T); m.color.set(0xff8296).multiplyScalar(1.7); return m; }); },
+      get shells() { return sharedMat(S, 'musle', () => new T.MeshLambertMaterial({ color: 0xffab9c, emissive: 0x7a2036, emissiveIntensity: 0.35, side: T.DoubleSide })); },
+      // Hladký lak v barvě těla (bez vzoru a nýtů, ty na malé ozdobě vypadaly jako cihly)
+      get paint() { return sharedMat(S, 'lak ' + look.color, () => new T.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.15, envMapIntensity: 0.8 })); },
       get crab() { return sharedMat(S, 'krab', () => new T.MeshLambertMaterial({ color: 0xff7a4d })); },
       get navy() { return sharedMat(S, 'modra', () => new T.MeshLambertMaterial({ color: 0x1d2f5a })); },
       get white() { return sharedMat(S, 'bila', () => new T.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.25, metalness: 0.1 })); },
@@ -438,6 +482,15 @@
 
     let walk = 0, off = false, t = 0, stepping = false;
     const lit = new T.Color();
+    // Robot leží na podlaze celou délkou, noha pod ním je složená k tělu a stín je pod ním. k = 0 stojí, 1 leží
+    const lay = (k) => {
+      lean.rotation.z = 1.665 * k;
+      lean.position.y = 0.475 * k;
+      legs.forEach((l, i) => { l.hip.rotation.x = [0.3, 0.75, 1.4][i] * k; });
+      shade.position.x = -0.95 * k;
+      shade.scale.set(1 + 0.45 * k, 1, 1 - 0.25 * k);
+      placeLegs();
+    };
     return {
       group: g, tag, light,
       // emote: 1 zamávání (naklánění), 2 otočka, 3 blikání lucernou
@@ -478,10 +531,7 @@
       },
       topple(k) {
         if (!k) return;
-        lean.rotation.z = 1.35 * k;
-        lean.position.y = 0.36 * k;
-        legs.forEach((l, i) => { l.hip.rotation.x = (0.5 + i * 0.15) * k; });
-        placeLegs();
+        lay(k);
       },
       // Zhaslý robot: lucerna bez světla, tělo leží na boku
       shutDown() {
@@ -489,10 +539,7 @@
         coreMat.color.setHex(0x16222c);
         glassMat.emissiveIntensity = 0;
         glassMat.color.setHex(0x41525e);
-        lean.rotation.z = 1.35;
-        lean.position.y = 0.36;
-        legs.forEach((l, i) => { l.hip.rotation.x = 0.5 + i * 0.15; });
-        placeLegs();
+        lay(1);
         tag.visible = false;
       },
       dispose() {

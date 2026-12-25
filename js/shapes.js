@@ -241,6 +241,46 @@
       };
       return mat;
     },
+    // Plocha daná vzorcem: at(u, v) → [x, y, z], u i v od 0 do 1. Ploutve, mušle, stuhy.
+    sheet(T, at, nu, nv) {
+      const geo = new T.PlaneGeometry(1, 1, nu, nv), p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) p.setXYZ(i, ...at(p.getX(i) + 0.5, p.getY(i) + 0.5));
+      geo.computeVertexNormals();
+      return geo;
+    },
+    // Krabí klepeto délky asi 1 (špičky k +y): dlaň a dva zahnuté prsty se zoubky. s = −1 levé
+    // (body se zrcadlí tady: záporné zvětšení by tvar obrátilo naruby)
+    claw(T, s) {
+      const finger = (pts, r) => shapes.tube(T, pts.map(([x, y]) => [x * s, y, 0]), r, 12, 8);
+      const palm = new T.SphereGeometry(0.3, 14, 10).scale(1, 1.25, 0.62);
+      return H9.merge([palm, finger([[-0.12, 0.2], [-0.27, 0.5], [-0.2, 0.78], [0.02, 0.95]], (t) => 0.15 * (1 - t * 0.88) + Math.sin(t * 34) * 0.008),
+        finger([[0.14, 0.2], [0.27, 0.46], [0.23, 0.68], [0.08, 0.84]], (t) => 0.1 * (1 - t * 0.86) + Math.sin(t * 30) * 0.007)]);
+    },
+    // Kůže mořských zvířat: barva je uložená ve tvaru, takže celé zvíře je jedno kreslení. Jemné skvrny, světlý
+    // okraj a vlastní slabé světlo. userData.swim = [čas, rychlost, vlnění dozadu (podle x), vlnění dolů (podle y)].
+    critterMaterial(T, glow = 0.35, speed = 0, back = 0, down = 0) {
+      const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }), swim = new T.Vector4(0, speed, back, down);
+      mat.userData.swim = swim;
+      mat.onBeforeCompile = (s) => {
+        s.uniforms.uSwim = { value: swim };
+        s.uniforms.uGlow = { value: glow };
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkin; uniform vec4 uSwim;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            vSkin = position;
+            float beat = uSwim.x * uSwim.y, tail = clamp(.25 - position.x, 0., 1.), low = max(0., -position.y - .05);
+            transformed.z += sin(beat + position.x * 3.2) * uSwim.z * tail;
+            transformed.x += sin(beat + position.y * 5. + position.z * 4.) * uSwim.w * low;
+            transformed.z += cos(beat * .8 + position.y * 5. + position.x * 4.) * uSwim.w * low;`);
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkin; uniform float uGlow;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            float mott = sin(vSkin.x * 23. + sin(vSkin.y * 17.) * 1.6) * sin(vSkin.y * 27. + sin(vSkin.z * 19.) * 1.6) * sin(vSkin.z * 25. + vSkin.x * 9.);
+            diffuseColor.rgb *= .92 + smoothstep(.05, .5, mott) * .28 - smoothstep(.05, .5, -mott) * .2;`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            float rim = 1. - abs(dot(normal, normalize(vViewPosition)));
+            totalEmissiveRadiance += diffuseColor.rgb * (uGlow + rim * rim * rim * .55);`);
+      };
+      return mat;
+    },
   };
   H9.shapes = shapes;
 })();

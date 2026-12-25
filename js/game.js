@@ -2315,9 +2315,10 @@
   // programy nezahodily. compileAsync nechá prohlížeč skládat programy na pozadí (i víc najednou),
   // takže stránka mezitím nestojí a dokončí se zbytek načítání. ready = hotovo, nejpozději po 20 s.
   function warmUp() {
-    const samples = [[0, 0], [1, 2], [2, 8], [0, 10]].map(([pattern, hat]) => H9.makeRobot(T, { ...look, pattern, hat }));
+    const samples = [[0, 0], [1, 2], [2, 8], [0, 10], [0, 5], [0, 3]].map(([pattern, hat]) => H9.makeRobot(T, { ...look, pattern, hat }));
     const group = new T.Group();
     samples.forEach((r) => group.add(r.group));
+    group.add(sea.sample());
     // Dávky: díly scény (bez světel, ta se berou ze scény), vzoroví roboti a scéna po zhasnutí
     const parts = [...scene.children.filter((o) => !o.isLight && !o.isCamera).map((o) => [o, scene]), [group, scene], [cut.scene, null]];
     const build = (target, list) => {

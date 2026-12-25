@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <title>Hlubina 9 – galerie modelů</title>
+  <!-- Jen pro vývoj (na web nejde): ukáže modely ze hry vedle sebe, ať je vidět každá chyba.
+       modely.html?co=ozdoby | roboti | zvirata   &uhel=0.6   &blizko=3 (jen třetí model, přes celou plochu) -->
+  <script type="importmap">
+  { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+  </script>
+  <style>
+    html, body { margin: 0; background: #06202e; color: #cfefff; font: 14px system-ui, sans-serif; overflow: hidden; }
+    .name { position: absolute; padding: 3px 8px; background: rgba(2, 16, 28, .7); border-radius: 8px; }
+    nav { position: absolute; right: 8px; bottom: 8px; } nav a { color: #4fe3ff; margin-left: 10px; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <nav><a href="?co=roboti">Roboti</a><a href="?co=ozdoby">Ozdoby</a><a href="?co=zvirata">Zvířata</a></nav>
+  <script>window.H9 = window.H9 || {};</script>
+  <script src="../js/data.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/catalog.js"></script>
+  <script src="../js/icons.js"></script>
+  <script src="../js/shapes.js"></script>
+  <script src="../js/textures.js"></script>
+  <script src="../js/world.js"></script>
+  <script src="../js/sea.js"></script>
+  <script src="../js/robots.js"></script>
+  <script type="module">
+    import * as T from 'three';
+    import * as U from 'three/addons/utils/BufferGeometryUtils.js';
+    const q = new URLSearchParams(location.search), what = q.get('co') || 'ozdoby', only = Number(q.get('blizko')) || 0;
+    H9.merge = U.mergeGeometries;
+    const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    // Stejné okolí jako odlesky ve hře (reflections v game.js)
+    const room = new T.Scene();
+    const put = (x, y, z, w, h, l, color, k) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, h, l), new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(k), side: T.DoubleSide }));
+      m.position.set(x, y, z); room.add(m);
+    };
+    put(0, 0, 0, 20, 10, 20, 0x2a4a58, 1); put(0, -4.9, 0, 20, 0.1, 20, 0x14242c, 1);
+    for (const x of [-5, 5]) for (const z of [-5, 5]) put(x, 4.8, z, 3, 0.1, 3, 0xffd2a0, 14);
+    put(0, 1, -9.8, 12, 3, 0.1, 0x6fd8f0, 3.5); put(9.8, 1, 0, 0.1, 3, 8, 0x6fd8f0, 2.5);
+    const env = new T.PMREMGenerator(renderer).fromScene(room, 0.04).texture;
+
+    const items = [];
+    const L = H9.cfg.LOOK;
+    if (what === 'zvirata') {
+      const all = H9.catalog.CREATURES;
+      for (const c of all) {
+        H9.catalog.CREATURES = [{ ...c, rare: false }];
+        const s = new T.Scene(), sea = H9.buildSea(T, s);
+        sea.reset(() => 0);
+        const g = sea.list()[0].g;
+        g.position.set(0, 0, 0); g.scale.setScalar(1); g.rotation.set(0, 0, 0);
+        items.push({ name: c.name, g, y: 0, size: 1.15 });
+      }
+      H9.catalog.CREATURES = all;
+    } else {
+      const looks = what === 'ozdoby' ? L.hat.map((h, i) => [h, { color: i % 12, hat: i, trim: i % 4, mark: i % 13 }])
+        : [...L.pattern.map((p, i) => [p, { color: i, pattern: i, trim: i % 4, mark: i }]), ['Zhaslý', { color: 1, hat: 2, off: 1 }], ['Duhový', { color: 4, glow: 8 }]];
+      for (const [name, look] of looks) {
+        const r = H9.makeRobot(T, { name: '', ...look });
+        r.tag.visible = false;
+        if (look.off) { r.shutDown(); r.group.position.x = 0.95; }
+        items.push(what === 'ozdoby' ? { name, g: r.group, y: 2.15, size: 0.8 } : { name, g: r.group, y: 1.15, size: 1.45 });
+      }
+    }
+    const list = only ? [items[only - 1]] : items;
+    const cam = new T.PerspectiveCamera(28, 1, 0.1, 100);
+    window.draw = (angle = Number(q.get('uhel')) || 0.5) => {
+      const W = innerWidth, H = innerHeight, cols = only ? 1 : Math.ceil(Math.sqrt(list.length * W / H)), rows = Math.ceil(list.length / cols);
+      renderer.setPixelRatio(devicePixelRatio);
+      renderer.setSize(W, H);
+      renderer.setScissorTest(true);
+      document.querySelectorAll('.name').forEach((e) => e.remove());
+      list.forEach((it, i) => {
+        const w = W / cols, h = H / rows, x = (i % cols) * w, y = Math.floor(i / cols) * h;
+        const s = new T.Scene();
+        s.background = new T.Color(0x0b3a50); s.environment = env;
+        const sun = new T.DirectionalLight(0x8fe6ff, 0.55), lamp = new T.PointLight(0xffd2a0, 14, 17, 1.6);
+        sun.position.set(-3, 8, 4); lamp.position.set(1.5, it.y + 2.4, 2);
+        s.add(new T.HemisphereLight(0x9fd4ea, 0x24414d, 1.3), sun, lamp, it.g);
+        const D = it.size / Math.tan(14 * Math.PI / 180) * Math.max(1, h / w);
+        cam.aspect = w / h; cam.updateProjectionMatrix();
+        cam.position.set(Math.sin(angle) * D, it.y + D * 0.12, Math.cos(angle) * D);
+        cam.lookAt(0, it.y, 0);
+        renderer.setViewport(x, H - y - h, w, h); renderer.setScissor(x, H - y - h, w, h);
+        renderer.render(s, cam);
+        const e = document.createElement('div');
+        e.className = 'name'; e.textContent = it.name; e.style.left = x + 6 + 'px'; e.style.top = y + 6 + 'px';
+        document.body.append(e);
+      });
+      let tris = 0; list.forEach((it) => it.g.traverse((o) => { if (o.geometry) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }));
+      return Math.round(tris);
+    };
+    draw();
+    addEventListener('resize', () => draw());
+  </script>
+</body>
+</html>
